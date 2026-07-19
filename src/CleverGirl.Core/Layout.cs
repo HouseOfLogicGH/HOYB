@@ -21,11 +21,18 @@ public sealed class LayoutNode
 
     /// <summary>True when subdirectories exist but lie beyond MaxDepth (double-click to expand).</summary>
     public bool HasUnexpandedChildren;
+
+    /// <summary>This platform stands in for the folders that didn't make the per-level cap.</summary>
+    public bool IsAggregateDirs;
+
+    /// <summary>Only set when <see cref="IsAggregateDirs"/>; sorted by size descending.</summary>
+    public List<FsNode> CollapsedDirs { get; } = new();
 }
 
 public sealed record LayoutOptions(
-    int MaxDepth = 3,
+    int MaxDepth = 2,
     int MaxTowersPerPlatform = 64,
+    int MaxDirsPerLevel = 14,
     float CellSize = 1.2f,
     float GapX = 3f,
     float GapZ = 8f,
@@ -101,7 +108,10 @@ public static class LayoutEngine
         float childrenWidth = 0;
         if (dirChildren.Count > 0 && depth < o.MaxDepth)
         {
-            foreach (var dc in dirChildren)
+            var keptDirs = dirChildren.Take(o.MaxDirsPerLevel).ToList();
+            var collapsed = dirChildren.Skip(o.MaxDirsPerLevel).ToList();
+
+            foreach (var dc in keptDirs)
             {
                 var child = BuildSkeleton(dc, o, depth + 1);
                 child.Ln.Parent = ln;
@@ -109,7 +119,29 @@ public static class LayoutEngine
                 pending.Children.Add(child);
                 childrenWidth += child.SubtreeWidth;
             }
-            childrenWidth += o.GapX * (dirChildren.Count - 1);
+
+            if (collapsed.Count > 0)
+            {
+                var aggNode = new FsNode
+                {
+                    Name = $"+ {collapsed.Count} folders",
+                    FullPath = node.FullPath + "::collapsed",
+                    Kind = FsNodeKind.Directory,
+                };
+                aggNode.TotalSize = collapsed.Sum(d => d.TotalSize);
+                aggNode.FileCount = collapsed.Sum(d => d.FileCount);
+
+                var aggLn = new LayoutNode { Node = aggNode, PlatformSize = new Vector2(3.5f, 3f) };
+                aggLn.IsAggregateDirs = true;
+                aggLn.CollapsedDirs.AddRange(collapsed);
+                aggLn.Parent = ln;
+                ln.Children.Add(aggLn);
+                var aggPending = new Pending { Ln = aggLn, SubtreeWidth = aggLn.PlatformSize.X };
+                pending.Children.Add(aggPending);
+                childrenWidth += aggPending.SubtreeWidth;
+            }
+
+            childrenWidth += o.GapX * (pending.Children.Count - 1);
         }
         else if (dirChildren.Count > 0)
         {

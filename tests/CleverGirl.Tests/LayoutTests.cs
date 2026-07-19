@@ -96,6 +96,60 @@ public class LayoutTests
     }
 
     [Fact]
+    public void Layout_ManyDirs_CapsAtMaxAndAggregatesRest()
+    {
+        var dirs = Enumerable.Range(0, 20)
+            .Select(i => Dir($"d{i}", File($"f{i}", 1_000_000L * (20 - i))))
+            .ToArray();
+        var root = Dir("root", dirs);
+        Scanner.Aggregate(root);
+
+        var layout = LayoutEngine.Layout(root, Opts);
+
+        var real = layout.Children.Where(c => !c.IsAggregateDirs).ToList();
+        var agg = layout.Children.Where(c => c.IsAggregateDirs).ToList();
+        Assert.Equal(Opts.MaxDirsPerLevel, real.Count);
+        Assert.Single(agg);
+
+        // the kept platforms are the largest dirs
+        long minKept = real.Min(c => c.Node.TotalSize);
+        long maxCollapsed = agg[0].CollapsedDirs.Max(d => d.TotalSize);
+        Assert.True(minKept >= maxCollapsed);
+
+        // collapsed list: the 6 smallest, sorted desc, sum matches synthetic node
+        Assert.Equal(20 - Opts.MaxDirsPerLevel, agg[0].CollapsedDirs.Count);
+        Assert.Equal(agg[0].CollapsedDirs.OrderByDescending(d => d.TotalSize), agg[0].CollapsedDirs);
+        Assert.Equal(agg[0].CollapsedDirs.Sum(d => d.TotalSize), agg[0].Node.TotalSize);
+        Assert.Equal($"+ {20 - Opts.MaxDirsPerLevel} folders", agg[0].Node.Name);
+
+        // aggregate platform participates in the row without overlapping siblings
+        foreach (var p in layout.Children)
+        foreach (var q in layout.Children)
+        {
+            if (ReferenceEquals(p, q)) continue;
+            bool sepX = Math.Abs(p.PlatformCenter.X - q.PlatformCenter.X) * 2 >= p.PlatformSize.X + q.PlatformSize.X;
+            bool sepZ = Math.Abs(p.PlatformCenter.Z - q.PlatformCenter.Z) * 2 >= p.PlatformSize.Y + q.PlatformSize.Y;
+            Assert.True(sepX || sepZ, $"{p.Node.Name} overlaps {q.Node.Name}");
+        }
+    }
+
+    [Fact]
+    public void Layout_FewDirs_NoAggregatePlatform()
+    {
+        var root = Dir("root", Dir("a", File("f", 100)), Dir("b", File("g", 200)));
+        Scanner.Aggregate(root);
+        var layout = LayoutEngine.Layout(root, Opts);
+        Assert.Equal(2, layout.Children.Count);
+        Assert.DoesNotContain(layout.Children, c => c.IsAggregateDirs);
+    }
+
+    [Fact]
+    public void Layout_DefaultDepth_IsTwo()
+    {
+        Assert.Equal(2, new LayoutOptions().MaxDepth);
+    }
+
+    [Fact]
     public void Layout_DepthCutoff_MarksUnexpandedChildren()
     {
         var deep = Dir("d1", Dir("d2", Dir("d3", Dir("d4", File("leaf", 42)))));
