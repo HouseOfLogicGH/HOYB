@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace CleverGirl.Core;
 
-public sealed record ScanProgress(int Directories, int Files, long Bytes, string CurrentPath, bool Done);
+public sealed record ScanProgress(int Directories, int Files, long Bytes, string CurrentPath, bool Done, string? Note = null);
 
 public sealed class ScanSession
 {
@@ -38,7 +38,24 @@ public static class Scanner
         ct.ThrowIfCancellationRequested();
 
         var root = new FsNode { Name = rootInfo.Name, FullPath = rootInfo.FullName, Kind = FsNodeKind.Directory };
-        var completion = Task.Run(() => Scan(root, progress, ct), ct);
+        var completion = Task.Run(() =>
+        {
+            if (Mft.MftScanner.ShouldUse(rootPath))
+            {
+                try
+                {
+                    Mft.MftScanner.ScanInto(root, rootPath, progress, ct);
+                    return;
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    progress?.Report(new ScanProgress(0, 0, 0, rootPath, Done: false,
+                        Note: $"MFT scan failed ({e.Message}) — falling back to directory walk"));
+                    lock (TreeLock) root.Children.Clear();
+                }
+            }
+            Scan(root, progress, ct);
+        }, ct);
         return new ScanSession { Root = root, Completion = completion };
     }
 
