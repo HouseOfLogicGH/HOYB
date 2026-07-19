@@ -6,16 +6,19 @@ namespace CleverGirl.App.Ui;
 /// <summary>In-world billboard text drawn via the ImGui foreground draw list.</summary>
 public static class Labels
 {
-    private const float DirLabelRange = 260f;
+    private const float DirLabelRange = 170f;
     private const float FileLabelRange = 45f;
+    private const int MaxLabelsPerFrame = 250;
 
     public static void Draw(Scene scene, Camera camera, Vector2 viewportPx)
     {
         var viewProj = camera.View * camera.Projection(viewportPx.X / Math.Max(1f, viewportPx.Y));
         var drawList = ImGui.GetBackgroundDrawList(); // world labels stay under windows and modals
 
+        int drawn = 0;
         foreach (var label in scene.Labels)
         {
+            if (drawn >= MaxLabelsPerFrame) break;
             float dist = Vector3.Distance(camera.Position, label.WorldPos);
             float range = label.IsDir ? DirLabelRange : FileLabelRange;
             if (dist > range) continue;
@@ -39,6 +42,7 @@ public static class Labels
 
             drawList.AddText(pos + new Vector2(1, 1), shadow, label.Text);
             drawList.AddText(pos, color, label.Text);
+            drawn++;
         }
     }
 }
