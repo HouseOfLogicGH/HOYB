@@ -1,5 +1,6 @@
 using System.Numerics;
 using CleverGirl.App.Rendering;
+using CleverGirl.Core;
 using ImGuiNET;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -22,10 +23,23 @@ public sealed class App
 
     private readonly Camera _camera = new();
     private GridRenderer _grid = null!;
+    private BoxRenderer _boxes = null!;
 
     private Vector2 _lastMousePos;
     private Vector2 _lookDelta;
     private float _scrollDelta;
+
+    // scan + world state
+    private readonly LayoutOptions _layoutOptions = new();
+    private ScanSession? _scan;
+    private ScanProgress? _progress;
+    private FsNode? _focusNode;
+    private Scene? _scene;
+    private volatile Scene? _pendingScene;
+    private bool _rebuildRunning;
+    private double _lastRebuildAt = double.MinValue;
+    private bool _sceneDirty;
+    private bool _finalRebuildQueued;
 
     public App(string? scanPath, bool smokeTest = false)
     {
@@ -63,9 +77,67 @@ public sealed class App
         _gl.ClearColor(0.008f, 0.016f, 0.028f, 1f);
 
         _grid = new GridRenderer(_gl);
+        _boxes = new BoxRenderer(_gl);
+
+        if (_initialScanPath is not null)
+            StartScan(_initialScanPath);
 
         if (_smokeTest)
             Console.WriteLine($"GL: {_gl.GetStringS(StringName.Version)} | {_gl.GetStringS(StringName.Renderer)}");
+    }
+
+    private void StartScan(string path)
+    {
+        var progress = new Progress<ScanProgress>(p => _progress = p);
+        try
+        {
+            _scan = Scanner.Start(path, progress);
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"Scan failed: {e.Message}");
+            return;
+        }
+        _focusNode = _scan.Root;
+        _scene = null;
+        _finalRebuildQueued = false;
+        _camera.Position = new Vector3(0, 14, -26);
+        _camera.Yaw = 0;
+        _camera.Pitch = -0.35f;
+    }
+
+    /// <summary>Kick a background aggregate + layout + scene build; swap in on the render thread.</summary>
+    private void MaybeRebuildScene()
+    {
+        bool scanRunning = _scan is { Completion.IsCompleted: false };
+        bool needRebuild = _scan is not null && (_sceneDirty || scanRunning || _scene is null);
+        if (_rebuildRunning || !needRebuild || _focusNode is null) return;
+        if (_elapsed - _lastRebuildAt < 0.6) return;
+
+        _rebuildRunning = true;
+        _sceneDirty = false;
+        _lastRebuildAt = _elapsed;
+        var focus = _focusNode;
+        var root = _scan!.Root;
+        Task.Run(() =>
+        {
+            try
+            {
+                lock (Scanner.TreeLock)
+                {
+                    Scanner.Aggregate(root);
+                    _pendingScene = SceneBuilder.Build(focus, _layoutOptions);
+                }
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"Scene rebuild failed: {e}");
+            }
+            finally
+            {
+                _rebuildRunning = false;
+            }
+        });
     }
 
     private void OnUpdate(double dt)
@@ -76,6 +148,21 @@ public sealed class App
 
         _imgui.Update((float)dt);
         UpdateCamera((float)dt);
+
+        // one last rebuild after the scan finishes so the world reflects the full tree
+        if (_scan is { Completion.IsCompleted: true } && !_finalRebuildQueued)
+        {
+            _finalRebuildQueued = true;
+            _sceneDirty = true;
+        }
+        MaybeRebuildScene();
+
+        if (_pendingScene is { } fresh)
+        {
+            _pendingScene = null;
+            _scene = fresh;
+            _boxes.Upload(fresh.Boxes);
+        }
     }
 
     private void UpdateCamera(float dt)
@@ -117,6 +204,7 @@ public sealed class App
         var viewProj = _camera.View * _camera.Projection(aspect);
 
         _grid.Draw(viewProj, _camera.Position);
+        _boxes.Draw(viewProj, _camera.Position, (float)_elapsed);
 
         _imgui.Render();
     }

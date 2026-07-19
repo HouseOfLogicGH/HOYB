@@ -5,6 +5,12 @@ namespace CleverGirl.Core;
 
 public sealed record ScanProgress(int Directories, int Files, long Bytes, string CurrentPath, bool Done);
 
+public sealed class ScanSession
+{
+    public required FsNode Root { get; init; }
+    public required Task Completion { get; init; }
+}
+
 public static class Scanner
 {
     /// <summary>
@@ -14,22 +20,37 @@ public static class Scanner
     public static object TreeLock { get; } = new();
 
     public static Task<FsNode> ScanAsync(string rootPath, IProgress<ScanProgress>? progress = null, CancellationToken ct = default)
-        => Task.Run(() => Scan(rootPath, progress, ct), ct);
+        => Task.Run(() =>
+        {
+            var session = Start(rootPath, progress, ct);
+            session.Completion.GetAwaiter().GetResult();
+            return session.Root;
+        }, ct);
 
-    private static FsNode Scan(string rootPath, IProgress<ScanProgress>? progress, CancellationToken ct)
+    /// <summary>
+    /// Starts a scan and returns immediately; <see cref="ScanSession.Root"/> grows while the
+    /// scan runs (read it under <see cref="TreeLock"/> until <see cref="ScanSession.Completion"/> finishes).
+    /// </summary>
+    public static ScanSession Start(string rootPath, IProgress<ScanProgress>? progress = null, CancellationToken ct = default)
     {
         var rootInfo = new DirectoryInfo(rootPath);
         if (!rootInfo.Exists) throw new DirectoryNotFoundException($"Directory not found: {rootPath}");
         ct.ThrowIfCancellationRequested();
 
         var root = new FsNode { Name = rootInfo.Name, FullPath = rootInfo.FullName, Kind = FsNodeKind.Directory };
+        var completion = Task.Run(() => Scan(root, progress, ct), ct);
+        return new ScanSession { Root = root, Completion = completion };
+    }
+
+    private static void Scan(FsNode root, IProgress<ScanProgress>? progress, CancellationToken ct)
+    {
 
         var queue = new ConcurrentQueue<FsNode>();
         queue.Enqueue(root);
         int pending = 1;
         int directories = 1, files = 0;
         long bytes = 0;
-        string currentPath = rootInfo.FullName;
+        string currentPath = root.FullPath;
 
         var reportTimer = Stopwatch.StartNew();
         long lastReportMs = 0;
@@ -130,7 +151,6 @@ public static class Scanner
 
         Task.WhenAll(workers).GetAwaiter().GetResult();
         progress?.Report(new ScanProgress(directories, files, bytes, root.FullPath, Done: true));
-        return root;
     }
 
     /// <summary>Post-order fill of TotalSize and FileCount. Call under <see cref="TreeLock"/> if the scan is still running.</summary>
