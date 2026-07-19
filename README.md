@@ -1,0 +1,77 @@
+# CleverGirl
+
+> "It's a Unix system... I know this!"
+
+A 3D file manager for Windows and Linux in the style of **fsn**, the SGI file
+system navigator from Jurassic Park — crossed with WizTree: every file is a
+tower whose **height is its size on disk** (log scale), every directory is a
+platform floating in the void, connected to its parent by luminous wires.
+GPU-rendered (OpenGL 3.3, instanced — one draw call for the whole world).
+
+![screenshot](docs/screenshot.png)
+
+## Running
+
+```
+dotnet run --project src/CleverGirl.App            # splash + drive picker
+dotnet run --project src/CleverGirl.App -- D:\some\folder   # scan straight away
+```
+
+The world streams in while the scan runs. Requires .NET 8 and OpenGL 3.3.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| `W A S D` + `Q`/`E` | fly (hold `Shift` for 3×) |
+| right-mouse drag | look |
+| mouse wheel | fly speed |
+| click a platform | auto-travel to it |
+| double-click a platform | re-root the world on that directory |
+| `Backspace` / `Home` | up one level / back to scan root |
+| `F` | frame everything |
+| `B` | toggle bloom |
+| `F1` | about box |
+
+Selecting a file or folder opens the side panel: **Open**, **Reveal in
+Explorer**, and **Delete** (always to the Recycle Bin / Trash, with
+confirmation — never permanent).
+
+## Building for release
+
+```
+dotnet publish src/CleverGirl.App -c Release -r win-x64  --self-contained -p:PublishSingleFile=true
+dotnet publish src/CleverGirl.App -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true
+```
+
+Output lands in `src/CleverGirl.App/bin/Release/net8.0/<rid>/publish/`.
+
+### Linux notes
+
+- Size on disk uses `statx` (`st_blocks`); if unavailable it falls back to
+  logical size rounded to 4 KiB clusters.
+- Delete uses `gio trash` when present, otherwise the freedesktop Trash spec.
+- Needs X11/Wayland with OpenGL 3.3 (GLFW).
+
+## Architecture
+
+- `src/CleverGirl.Core` — scanner (parallel directory walk, streams while
+  scanning), tree model, fsn layout engine, ray math. No rendering
+  dependencies; covered by `tests/CleverGirl.Tests`.
+- `src/CleverGirl.App` — Silk.NET window + OpenGL renderer (instanced boxes,
+  wires, infinite grid, HDR bloom), ImGui HUD, file operations, easter eggs.
+
+## Easter eggs (spoilers)
+
+<details>
+<summary>Dr. Grant, my dear Dr. Sattler... welcome to Jurassic Park.</summary>
+
+- Startup splash: *"It's a Unix system... I know this!"*
+- Starting a scan: *"Hold onto your butts."*
+- Permission denied: Nedry. *"Ah ah ah! You didn't say the magic word!"*
+- Selecting the largest file of the scan: *"Clever girl..."*
+- Selecting a symlink or junction: *"Life finds a way"*
+- Selecting a Recycle Bin / Trash folder: *"That is one big pile of shit."*
+- The About box spared no expense.
+
+</details>
