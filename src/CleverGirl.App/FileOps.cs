@@ -1,10 +1,11 @@
+using System.ComponentModel;
 using System.Diagnostics;
 
 namespace CleverGirl.App;
 
 public static class FileOps
 {
-    public static bool Open(string path, out string? error)
+    public static OpResult Open(string path, out string? error)
     {
         try
         {
@@ -13,16 +14,21 @@ public static class FileOps
             else
                 Process.Start("xdg-open", path);
             error = null;
-            return true;
+            return OpResult.Ok;
+        }
+        catch (Win32Exception e) when (e.NativeErrorCode == 5)
+        {
+            error = e.Message;
+            return OpResult.PermissionDenied;
         }
         catch (Exception e)
         {
             error = e.Message;
-            return false;
+            return OpResult.Failed;
         }
     }
 
-    public static bool Reveal(string path, out string? error)
+    public static OpResult Reveal(string path, out string? error)
     {
         try
         {
@@ -31,12 +37,12 @@ public static class FileOps
             else
                 Process.Start("xdg-open", Path.GetDirectoryName(path) ?? "/");
             error = null;
-            return true;
+            return OpResult.Ok;
         }
         catch (Exception e)
         {
             error = e.Message;
-            return false;
+            return OpResult.Failed;
         }
     }
 }

@@ -42,20 +42,95 @@ public sealed class App
 
     internal void RequestOpen(FsNode node)
     {
-        if (!FileOps.Open(node.FullPath, out string? error))
-            Ui.Toasts.Add($"Could not open: {error}", new Vector4(1f, 0.4f, 0.3f, 1f));
+        switch (FileOps.Open(node.FullPath, out string? error))
+        {
+            case OpResult.PermissionDenied:
+                Ui.Nedry.Show($"open {node.Name}");
+                break;
+            case OpResult.Failed:
+                Ui.Toasts.Add($"Could not open: {error}", new Vector4(1f, 0.4f, 0.3f, 1f));
+                break;
+        }
     }
 
     internal void RequestReveal(FsNode node)
     {
-        if (!FileOps.Reveal(node.FullPath, out string? error))
+        if (FileOps.Reveal(node.FullPath, out string? error) != OpResult.Ok)
             Ui.Toasts.Add($"Could not reveal: {error}", new Vector4(1f, 0.4f, 0.3f, 1f));
     }
 
-    internal void RequestDelete(FsNode node)
+    internal void RequestDelete(FsNode node) => _pendingDelete = node;
+
+    private FsNode? _pendingDelete;
+    private bool _deleteModalOpen;
+
+    private void DrawDialogs(Vector2 viewport)
     {
-        // wired up with confirmation dialog + trash in the delete task
-        Ui.Toasts.Add("Delete arrives in the next commit", new Vector4(1f, 0.75f, 0.2f, 1f));
+        if (_pendingDelete is not null && !_deleteModalOpen)
+        {
+            _deleteModalOpen = true;
+            ImGui.OpenPopup("Send to Recycle Bin?");
+        }
+
+        ImGui.SetNextWindowPos(viewport / 2, ImGuiCond.Appearing, new Vector2(0.5f, 0.5f));
+        if (ImGui.BeginPopupModal("Send to Recycle Bin?", ref _deleteModalOpen, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            var node = _pendingDelete!;
+            long size = node.IsDirectory ? node.TotalSize : node.SizeOnDisk;
+            ImGui.TextWrapped(node.FullPath);
+            ImGui.Text(node.IsDirectory
+                ? $"{Util.FormatBytes(size)}, {node.FileCount:N0} files"
+                : Util.FormatBytes(size));
+            ImGui.Spacing();
+
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.5f, 0.12f, 0.1f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.7f, 0.16f, 0.12f, 1f));
+            bool confirmed = ImGui.Button("Send to Recycle Bin", new Vector2(170, 0));
+            ImGui.PopStyleColor(2);
+            ImGui.SameLine();
+            bool cancelled = ImGui.Button("Cancel", new Vector2(90, 0));
+
+            if (confirmed)
+            {
+                ExecuteDelete(node);
+                _deleteModalOpen = false;
+            }
+            if (confirmed || cancelled)
+            {
+                _pendingDelete = null;
+                _deleteModalOpen = false;
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.EndPopup();
+        }
+        else if (_deleteModalOpen == false)
+        {
+            _pendingDelete = null; // modal dismissed some other way
+        }
+
+        Ui.Nedry.Draw(_elapsed, viewport);
+    }
+
+    private void ExecuteDelete(FsNode node)
+    {
+        switch (Trash.MoveToTrash(node.FullPath, out string? error))
+        {
+            case OpResult.Ok:
+                lock (Scanner.TreeLock)
+                {
+                    node.Parent?.Children.Remove(node);
+                }
+                _selected = null;
+                _sceneDirty = true;
+                Ui.Toasts.Add($"{node.Name} sent to the Recycle Bin", new Vector4(0.4f, 0.95f, 0.55f, 1f));
+                break;
+            case OpResult.PermissionDenied:
+                Ui.Nedry.Show($"delete {node.Name}");
+                break;
+            case OpResult.Failed:
+                Ui.Toasts.Add($"Delete failed: {error}", new Vector4(1f, 0.4f, 0.3f, 1f));
+                break;
+        }
     }
 
     private Vector2 _lastMousePos;
@@ -366,6 +441,7 @@ public sealed class App
         else
         {
             Ui.Hud.Draw(this, viewportSize);
+            DrawDialogs(viewportSize);
         }
 
         Ui.Toasts.Draw(dt, viewportSize);

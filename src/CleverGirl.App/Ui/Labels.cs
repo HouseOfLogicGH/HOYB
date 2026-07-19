@@ -12,7 +12,7 @@ public static class Labels
     public static void Draw(Scene scene, Camera camera, Vector2 viewportPx)
     {
         var viewProj = camera.View * camera.Projection(viewportPx.X / Math.Max(1f, viewportPx.Y));
-        var drawList = ImGui.GetForegroundDrawList();
+        var drawList = ImGui.GetBackgroundDrawList(); // world labels stay under windows and modals
 
         foreach (var label in scene.Labels)
         {
