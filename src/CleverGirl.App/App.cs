@@ -25,6 +25,8 @@ public sealed class App
     private GridRenderer _grid = null!;
     private BoxRenderer _boxes = null!;
     private WireRenderer _wires = null!;
+    private PostFx? _postFx;
+    private bool _bloomEnabled = true;
 
     private PickTarget? _hover;
     private PickTarget? _selected;
@@ -169,7 +171,11 @@ public sealed class App
         _window.Load += OnLoad;
         _window.Update += OnUpdate;
         _window.Render += OnRender;
-        _window.FramebufferResize += s => _gl.Viewport(s);
+        _window.FramebufferResize += s =>
+        {
+            _gl.Viewport(s);
+            _postFx?.Resize(s.X, s.Y);
+        };
     }
 
     public void Run() => _window.Run();
@@ -200,6 +206,14 @@ public sealed class App
         _boxes = new BoxRenderer(_gl);
         _wires = new WireRenderer(_gl);
         _glRenderer = _gl.GetStringS(StringName.Renderer);
+        try
+        {
+            _postFx = new PostFx(_gl, _window.FramebufferSize.X, _window.FramebufferSize.Y);
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"Bloom unavailable: {e.Message}");
+        }
 
         if (_initialScanPath is not null)
             StartScan(_initialScanPath);
@@ -264,11 +278,24 @@ public sealed class App
         });
     }
 
+    private int _frames;
+    private double _fpsWindowStart;
+
     private void OnUpdate(double dt)
     {
         _elapsed += dt;
         if (_smokeTest && _elapsed > 8)
             _window.Close();
+
+        _frames++;
+        if (_elapsed - _fpsWindowStart >= 1.0)
+        {
+            double fps = _frames / (_elapsed - _fpsWindowStart);
+            _window.Title = $"CleverGirl — {fps:0} fps";
+            if (_smokeTest) Console.WriteLine($"fps: {fps:0}");
+            _frames = 0;
+            _fpsWindowStart = _elapsed;
+        }
 
         _imgui.Update((float)dt);
         UpdateCamera((float)dt);
@@ -287,6 +314,7 @@ public sealed class App
             _scene = fresh;
             _hover = null; // instance indices changed
             _selected = null;
+            _appliedHover = _appliedSelected = -1;
             _boxes.Upload(fresh.Boxes);
             _wires.Upload(fresh.Wires);
             if (_flyOverviewOnSwap)
@@ -336,6 +364,9 @@ public sealed class App
             case Key.F1:
                 Ui.About.Toggle();
                 break;
+            case Key.B:
+                _bloomEnabled = !_bloomEnabled;
+                break;
         }
     }
 
@@ -383,13 +414,29 @@ public sealed class App
                 new Vector2(_window.Size.X, _window.Size.Y));
         }
 
-        if (previous?.InstanceIndex != _hover?.InstanceIndex && _scene is { } s)
-        {
-            if (previous is { } p && p.InstanceIndex < s.Boxes.Count)
-                _boxes.SetEmissive(p.InstanceIndex, s.Boxes[p.InstanceIndex].Emissive);
-            if (_hover is { } h)
-                _boxes.SetEmissive(h.InstanceIndex, s.Boxes[h.InstanceIndex].Emissive + 1.1f);
-        }
+        ApplyHighlights();
+    }
+
+    private int _appliedHover = -1, _appliedSelected = -1;
+
+    private void ApplyHighlights()
+    {
+        if (_scene is not { } s) return;
+        int hover = _hover?.InstanceIndex ?? -1;
+        int selected = _selected?.InstanceIndex ?? -1;
+        if (hover == _appliedHover && selected == _appliedSelected) return;
+
+        foreach (int old in stackalloc[] { _appliedHover, _appliedSelected })
+            if (old >= 0 && old < s.Boxes.Count && old != hover && old != selected)
+                _boxes.SetEmissive(old, s.Boxes[old].Emissive);
+
+        if (selected >= 0 && selected < s.Boxes.Count)
+            _boxes.SetEmissive(selected, s.Boxes[selected].Emissive + 1.6f);
+        if (hover >= 0 && hover < s.Boxes.Count && hover != selected)
+            _boxes.SetEmissive(hover, s.Boxes[hover].Emissive + 1.0f);
+
+        _appliedHover = hover;
+        _appliedSelected = selected;
     }
 
     private void UpdateCamera(float dt)
@@ -425,14 +472,18 @@ public sealed class App
 
     private void OnRender(double dt)
     {
-        _gl.Clear((uint)(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit));
-
         float aspect = _window.FramebufferSize.X / (float)Math.Max(1, _window.FramebufferSize.Y);
         var viewProj = _camera.View * _camera.Projection(aspect);
 
+        bool bloom = _bloomEnabled && _postFx is { Available: true };
+        if (bloom) _postFx!.BeginScene();
+
+        _gl.Clear((uint)(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit));
         _grid.Draw(viewProj, _camera.Position);
         _wires.Draw(viewProj, _camera.Position);
         _boxes.Draw(viewProj, _camera.Position, (float)_elapsed);
+
+        if (bloom) _postFx!.EndScene();
 
         var viewportSize = ImGui.GetIO().DisplaySize;
 
