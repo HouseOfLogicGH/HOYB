@@ -30,6 +30,33 @@ public sealed class App
     private PickTarget? _selected;
     private double _lastClickAt;
     private LayoutNode? _lastClickNode;
+    private readonly Ui.Splash _splash = new();
+
+    internal PickTarget? SelectedTarget => _selected;
+    internal FsNode? FocusNode => _focusNode;
+    internal ScanProgress? Progress => _progress;
+    internal bool Scanning => _scan is { Completion.IsCompleted: false };
+    internal double Elapsed => _elapsed;
+
+    internal void RequestReRoot(FsNode node) => ReRoot(node);
+
+    internal void RequestOpen(FsNode node)
+    {
+        if (!FileOps.Open(node.FullPath, out string? error))
+            Ui.Toasts.Add($"Could not open: {error}", new Vector4(1f, 0.4f, 0.3f, 1f));
+    }
+
+    internal void RequestReveal(FsNode node)
+    {
+        if (!FileOps.Reveal(node.FullPath, out string? error))
+            Ui.Toasts.Add($"Could not reveal: {error}", new Vector4(1f, 0.4f, 0.3f, 1f));
+    }
+
+    internal void RequestDelete(FsNode node)
+    {
+        // wired up with confirmation dialog + trash in the delete task
+        Ui.Toasts.Add("Delete arrives in the next commit", new Vector4(1f, 0.75f, 0.2f, 1f));
+    }
 
     private Vector2 _lastMousePos;
     private Vector2 _lookDelta;
@@ -55,7 +82,7 @@ public sealed class App
 
         var options = WindowOptions.Default with
         {
-            Size = new Vector2D<int>(1600, 900),
+            Size = new Vector2D<int>(1280, 720),
             Title = "CleverGirl",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
             Samples = 4,
@@ -112,9 +139,10 @@ public sealed class App
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"Scan failed: {e.Message}");
+            Ui.Toasts.Add($"Scan failed: {e.Message}", new Vector4(1f, 0.4f, 0.3f, 1f));
             return;
         }
+        Ui.Toasts.Add("Hold onto your butts.", new Vector4(1f, 0.85f, 0.3f, 1f), 4.5);
         _focusNode = _scan.Root;
         _scene = null;
         _finalRebuildQueued = false;
@@ -160,7 +188,7 @@ public sealed class App
     private void OnUpdate(double dt)
     {
         _elapsed += dt;
-        if (_smokeTest && _elapsed > 2.5)
+        if (_smokeTest && _elapsed > 8)
             _window.Close();
 
         _imgui.Update((float)dt);
@@ -268,7 +296,7 @@ public sealed class App
             var mouse = _input.Mice[0];
             _hover = Picking.Pick(scene, _camera,
                 new Vector2(mouse.Position.X, mouse.Position.Y),
-                new Vector2(_window.FramebufferSize.X, _window.FramebufferSize.Y));
+                new Vector2(_window.Size.X, _window.Size.Y));
         }
 
         if (previous?.InstanceIndex != _hover?.InstanceIndex && _scene is { } s)
@@ -322,14 +350,61 @@ public sealed class App
         _wires.Draw(viewProj, _camera.Position);
         _boxes.Draw(viewProj, _camera.Position, (float)_elapsed);
 
+        var viewportSize = ImGui.GetIO().DisplaySize;
+
         if (_scene is { } scene)
         {
-            var viewport = new Vector2(_window.FramebufferSize.X, _window.FramebufferSize.Y);
-            Ui.Labels.Draw(scene, _camera, viewport);
+            Ui.Labels.Draw(scene, _camera, viewportSize);
             DrawHoverTooltip();
         }
 
+        if (_scan is null)
+        {
+            if (_splash.Draw(dt, viewportSize) is { } chosenPath)
+                StartScan(chosenPath);
+        }
+        else
+        {
+            Ui.Hud.Draw(this, viewportSize);
+        }
+
+        Ui.Toasts.Draw(dt, viewportSize);
+
         _imgui.Render();
+
+        // in smoke-test mode, dump what was actually rendered for automated verification
+        if (_smokeTest && _elapsed > _nextDumpAt)
+        {
+            _nextDumpAt = _elapsed + 2.0;
+            DumpFramebuffer(Path.Combine(Path.GetTempPath(), "clevergirl-fb.bmp"));
+        }
+    }
+
+    private double _nextDumpAt = 1.5;
+
+    private unsafe void DumpFramebuffer(string path)
+    {
+        int w = _window.FramebufferSize.X, h = _window.FramebufferSize.Y;
+        var pixels = new byte[w * h * 3];
+        _gl.PixelStore(PixelStoreParameter.PackAlignment, 1);
+        fixed (byte* p = pixels)
+            _gl.ReadPixels(0, 0, (uint)w, (uint)h, PixelFormat.Bgr, PixelType.UnsignedByte, p);
+
+        int rowPad = (4 - w * 3 % 4) % 4;
+        int dataSize = (w * 3 + rowPad) * h;
+        using var bw = new BinaryWriter(File.Create(path));
+        bw.Write((ushort)0x4D42);                  // BM
+        bw.Write(54 + dataSize); bw.Write(0); bw.Write(54);
+        bw.Write(40); bw.Write(w); bw.Write(h);    // bottom-up, matches ReadPixels order
+        bw.Write((ushort)1); bw.Write((ushort)24);
+        bw.Write(0); bw.Write(dataSize); bw.Write(2835); bw.Write(2835); bw.Write(0); bw.Write(0);
+        var pad = new byte[rowPad];
+        for (int y = 0; y < h; y++)
+        {
+            bw.Write(pixels, y * w * 3, w * 3);
+            bw.Write(pad);
+        }
+        Console.WriteLine($"framebuffer {w}x{h} dumped to {path}");
     }
 
     private void DrawHoverTooltip()
