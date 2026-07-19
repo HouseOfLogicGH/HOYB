@@ -31,6 +31,8 @@ public sealed class App
     private double _lastClickAt;
     private LayoutNode? _lastClickNode;
     private readonly Ui.Splash _splash = new();
+    private readonly EasterEggs _easterEggs = new();
+    private string _glRenderer = "";
 
     internal PickTarget? SelectedTarget => _selected;
     internal FsNode? FocusNode => _focusNode;
@@ -197,6 +199,7 @@ public sealed class App
         _grid = new GridRenderer(_gl);
         _boxes = new BoxRenderer(_gl);
         _wires = new WireRenderer(_gl);
+        _glRenderer = _gl.GetStringS(StringName.Renderer);
 
         if (_initialScanPath is not null)
             StartScan(_initialScanPath);
@@ -218,6 +221,7 @@ public sealed class App
             return;
         }
         Ui.Toasts.Add("Hold onto your butts.", new Vector4(1f, 0.85f, 0.3f, 1f), 4.5);
+        _easterEggs.Reset();
         _focusNode = _scan.Root;
         _scene = null;
         _finalRebuildQueued = false;
@@ -299,6 +303,8 @@ public sealed class App
     {
         if (ImGui.GetIO().WantCaptureMouse || _hover is not { } hit) return;
         _selected = hit;
+        if (_scene is { } scene)
+            _easterEggs.OnSelect(hit, scene);
 
         if (hit.File is null && !hit.IsAggregate)
         {
@@ -326,6 +332,9 @@ public sealed class App
                 break;
             case Key.F:
                 FlyOverview();
+                break;
+            case Key.F1:
+                Ui.About.Toggle();
                 break;
         }
     }
@@ -444,6 +453,7 @@ public sealed class App
             DrawDialogs(viewportSize);
         }
 
+        Ui.About.Draw(_glRenderer, viewportSize);
         Ui.Toasts.Draw(dt, viewportSize);
 
         _imgui.Render();
