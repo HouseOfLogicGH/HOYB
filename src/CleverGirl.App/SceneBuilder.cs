@@ -8,6 +8,7 @@ public static class SceneBuilder
     private static readonly Vector4 PlatformColor = new(0.10f, 0.16f, 0.22f, 1f);
     private static readonly Vector4 PlatformDenied = new(0.42f, 0.08f, 0.08f, 1f);
     private static readonly Vector4 AggregateColor = new(0.40f, 0.42f, 0.48f, 1f);
+    private static readonly Vector4 AggregateDirsColor = new(0.16f, 0.18f, 0.22f, 1f);
     private static readonly Vector4 SymlinkColor = new(0.15f, 0.85f, 0.30f, 1f);
     private static readonly Vector4 WireColor = new(0.10f, 0.65f, 0.75f, 1f);
 
@@ -44,8 +45,8 @@ public static class SceneBuilder
             var platformBox = new BoxInstance(
                 pc + new Vector3(0, -LayoutEngine.PlatformThickness / 2, 0),
                 new Vector3(ps.X, LayoutEngine.PlatformThickness, ps.Y),
-                ln.Node.AccessDenied ? PlatformDenied : PlatformColor,
-                ln.Node.AccessDenied ? 0.5f : 0.3f);
+                ln.IsAggregateDirs ? AggregateDirsColor : ln.Node.AccessDenied ? PlatformDenied : PlatformColor,
+                ln.IsAggregateDirs ? 0.15f : ln.Node.AccessDenied ? 0.5f : 0.3f);
             picks.Add(new PickTarget(
                 new Vector3(pc.X - ps.X / 2, pc.Y - LayoutEngine.PlatformThickness, pc.Z - ps.Y / 2),
                 new Vector3(pc.X + ps.X / 2, pc.Y, pc.Z + ps.Y / 2),

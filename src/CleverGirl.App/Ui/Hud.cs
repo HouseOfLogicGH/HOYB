@@ -62,6 +62,20 @@ public static class Hud
             ImGui.TextWrapped($"{Util.FormatBytes(sel.SizeBytes)} spread across the smaller files of {sel.Dir.Node.Name}");
             ImGui.TextDisabled("(double-click the platform to zoom in)");
         }
+        else if (sel.File is null && sel.Dir.IsAggregateDirs)
+        {
+            ImGui.TextColored(new Vector4(0.65f, 0.95f, 1f, 1f),
+                $"{sel.Dir.CollapsedDirs.Count} hidden folders — {Util.FormatBytes(sel.Dir.Node.TotalSize)}");
+            ImGui.Separator();
+            ImGui.BeginChild("##collapsed", new Vector2(0, 260));
+            foreach (var dir in sel.Dir.CollapsedDirs)
+            {
+                if (ImGui.Selectable($"{dir.Name} — {Util.FormatBytes(dir.TotalSize)}##{dir.FullPath}"))
+                    app.RequestReRoot(dir);
+            }
+            ImGui.EndChild();
+            ImGui.TextDisabled("(click a folder to zoom in)");
+        }
         else
         {
             FsNode node = sel.File ?? sel.Dir.Node;

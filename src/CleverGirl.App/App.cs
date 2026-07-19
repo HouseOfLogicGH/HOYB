@@ -340,7 +340,7 @@ public sealed class App
             _lastClickAt = _elapsed;
             _lastClickNode = hit.Dir;
 
-            if (isDoubleClick)
+            if (isDoubleClick && !hit.Dir.IsAggregateDirs)
                 ReRoot(hit.Dir.Node);
             else
                 FlyToPlatform(hit.Dir);
@@ -373,6 +373,7 @@ public sealed class App
     /// <summary>Make a directory the world root; the new scene flies to overview when it lands.</summary>
     private void ReRoot(FsNode node)
     {
+        if (node.FullPath.EndsWith("::collapsed", StringComparison.Ordinal)) return; // synthetic aggregate
         _focusNode = node;
         _sceneDirty = true;
         _flyOverviewOnSwap = true;
