@@ -1,6 +1,7 @@
 using System.Numerics;
 using CleverGirl.App.Rendering;
 using CleverGirl.Core;
+using CleverGirl.Core.Mft;
 using ImGuiNET;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -115,6 +116,60 @@ public sealed class App
         Ui.Nedry.Draw(_elapsed, viewport);
     }
 
+    private void DrawElevationPrompt(Vector2 viewport)
+    {
+        if (_elevationChoicePath is not null && !_elevationModalOpen)
+        {
+            _elevationModalOpen = true;
+            ImGui.OpenPopup("Raptor speed?");
+        }
+
+        ImGui.SetNextWindowPos(viewport / 2, ImGuiCond.Appearing, new Vector2(0.5f, 0.5f));
+        if (!ImGui.BeginPopupModal("Raptor speed?", ref _elevationModalOpen, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            if (!_elevationModalOpen) _elevationChoicePath = null; // dismissed → back to splash
+            return;
+        }
+
+        string path = _elevationChoicePath!;
+        ImGui.TextWrapped($"Scan {path} at raptor speed?");
+        ImGui.TextDisabled("The MFT fast scan reads the NTFS Master File Table directly\nand needs Administrator rights. Whole-drive scans finish in seconds.");
+        ImGui.Spacing();
+
+        if (ImGui.Button("Relaunch as Administrator", new Vector2(210, 0)))
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+                {
+                    Arguments = $"\"{path}\"",
+                    UseShellExecute = true,
+                    Verb = "runas",
+                });
+                _window.Close();
+            }
+            catch (System.ComponentModel.Win32Exception) // 1223 = UAC declined
+            {
+                Ui.Toasts.Add("Staying un-elevated — using the normal scan", new Vector4(1f, 0.75f, 0.2f, 1f));
+                var p = path;
+                _elevationChoicePath = null;
+                _elevationModalOpen = false;
+                ImGui.CloseCurrentPopup();
+                StartScan(p, skipElevationPrompt: true);
+            }
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Continue without", new Vector2(140, 0)))
+        {
+            var p = path;
+            _elevationChoicePath = null;
+            _elevationModalOpen = false;
+            ImGui.CloseCurrentPopup();
+            StartScan(p, skipElevationPrompt: true);
+        }
+        ImGui.EndPopup();
+    }
+
     private void ExecuteDelete(FsNode node)
     {
         switch (Trash.MoveToTrash(node.FullPath, out string? error))
@@ -222,9 +277,29 @@ public sealed class App
             Console.WriteLine($"GL: {_gl.GetStringS(StringName.Version)} | {_gl.GetStringS(StringName.Renderer)}");
     }
 
-    private void StartScan(string path)
+    private string? _elevationChoicePath;
+    private bool _elevationModalOpen;
+    private string? _lastNoteToasted;
+
+    private void StartScan(string path, bool skipElevationPrompt = false)
     {
-        var progress = new Progress<ScanProgress>(p => _progress = p);
+        // NTFS drive root without elevation: offer the raptor-speed MFT relaunch first
+        if (!skipElevationPrompt && OperatingSystem.IsWindows()
+            && !MftScanner.IsElevated && MftScanner.IsNtfsVolumeRoot(path))
+        {
+            _elevationChoicePath = path;
+            return;
+        }
+
+        var progress = new Progress<ScanProgress>(p =>
+        {
+            _progress = p;
+            if (p.Note is not null && p.Note != "MFT" && p.Note != _lastNoteToasted)
+            {
+                _lastNoteToasted = p.Note;
+                Ui.Toasts.Add(p.Note, new Vector4(1f, 0.75f, 0.2f, 1f), 6);
+            }
+        });
         try
         {
             _scan = Scanner.Start(path, progress);
@@ -505,6 +580,7 @@ public sealed class App
             DrawDialogs(viewportSize);
         }
 
+        DrawElevationPrompt(viewportSize);
         Ui.About.Draw(_glRenderer, viewportSize);
         Ui.Toasts.Draw(dt, viewportSize);
 
