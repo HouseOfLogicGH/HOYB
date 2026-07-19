@@ -1,0 +1,141 @@
+using System.Numerics;
+
+namespace CleverGirl.Core;
+
+/// <summary>A box standing on a platform. Null File + IsAggregate = the "everything else" tower.</summary>
+public readonly record struct TowerInstance(FsNode? File, Vector3 Center, Vector3 Size, bool IsAggregate, long SizeBytes);
+
+public sealed class LayoutNode
+{
+    public required FsNode Node { get; init; }
+
+    /// <summary>Center of the platform in XZ; Y = 0 is the platform's top surface.</summary>
+    public Vector3 PlatformCenter;
+
+    /// <summary>X = width, Y = depth (along world Z).</summary>
+    public Vector2 PlatformSize;
+
+    public List<TowerInstance> Towers { get; } = new();
+    public LayoutNode? Parent;
+    public List<LayoutNode> Children { get; } = new();
+
+    /// <summary>True when subdirectories exist but lie beyond MaxDepth (double-click to expand).</summary>
+    public bool HasUnexpandedChildren;
+}
+
+public sealed record LayoutOptions(
+    int MaxDepth = 3,
+    int MaxTowersPerPlatform = 64,
+    float CellSize = 1.2f,
+    float GapX = 3f,
+    float GapZ = 8f,
+    float MinHeight = 0.15f,
+    float HeightPerLog2 = 0.35f);
+
+public static class LayoutEngine
+{
+    public const float TowerBase = 0.9f;
+    public const float PlatformMargin = 0.8f;
+    public const float MinPlatformSide = 2.5f;
+    public const float PlatformThickness = 0.3f;
+
+    public static float TowerHeight(long sizeOnDisk, LayoutOptions o)
+    {
+        if (sizeOnDisk <= 0) return o.MinHeight;
+        return o.MinHeight + o.HeightPerLog2 * (float)Math.Log2(1 + sizeOnDisk / 1024.0);
+    }
+
+    /// <summary>Children fan out toward +Z from the focus root, which is centered at the origin.</summary>
+    public static LayoutNode Layout(FsNode focusRoot, LayoutOptions o)
+    {
+        var root = BuildSkeleton(focusRoot, o, depth: 0);
+        Position(root, o, centerX: 0, frontZ: -root.Ln.PlatformSize.Y / 2);
+        return root.Ln;
+    }
+
+    private sealed class Pending
+    {
+        public required LayoutNode Ln;
+        public float SubtreeWidth;
+        public List<TowerInstance> TowerOffsets = new();
+        public List<Pending> Children = new();
+    }
+
+    private static Pending BuildSkeleton(FsNode node, LayoutOptions o, int depth)
+    {
+        var ln = new LayoutNode { Node = node };
+        var pending = new Pending { Ln = ln };
+
+        // Towers: every non-directory child; top N by size, the rest collapse into one aggregate.
+        var fileChildren = node.Children.Where(c => !c.IsDirectory)
+                                        .OrderByDescending(c => c.SizeOnDisk)
+                                        .ToList();
+        var kept = fileChildren.Take(o.MaxTowersPerPlatform).ToList();
+        long remainder = 0;
+        for (int i = o.MaxTowersPerPlatform; i < fileChildren.Count; i++)
+            remainder += fileChildren[i].SizeOnDisk;
+        bool hasAggregate = fileChildren.Count > o.MaxTowersPerPlatform;
+
+        int towerCount = kept.Count + (hasAggregate ? 1 : 0);
+        int cols = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(towerCount)));
+        int rows = Math.Max(1, (int)Math.Ceiling(towerCount / (double)cols));
+
+        float width = Math.Max(MinPlatformSide, cols * o.CellSize + 2 * PlatformMargin);
+        float depthZ = Math.Max(MinPlatformSide, rows * o.CellSize + 2 * PlatformMargin);
+        ln.PlatformSize = new Vector2(width, depthZ);
+
+        for (int i = 0; i < towerCount; i++)
+        {
+            int ci = i % cols, ri = i / cols;
+            float x = (ci - (cols - 1) / 2f) * o.CellSize;
+            float z = (ri - (rows - 1) / 2f) * o.CellSize;
+            bool isAgg = hasAggregate && i == towerCount - 1;
+            FsNode? file = isAgg ? null : kept[i];
+            long bytes = isAgg ? remainder : file!.SizeOnDisk;
+            float h = TowerHeight(bytes, o);
+            pending.TowerOffsets.Add(new TowerInstance(file, new Vector3(x, h / 2, z), new Vector3(TowerBase, h, TowerBase), isAgg, bytes));
+        }
+
+        // Subdirectories
+        var dirChildren = node.Children.Where(c => c.IsDirectory).OrderByDescending(c => c.TotalSize).ToList();
+        float childrenWidth = 0;
+        if (dirChildren.Count > 0 && depth < o.MaxDepth)
+        {
+            foreach (var dc in dirChildren)
+            {
+                var child = BuildSkeleton(dc, o, depth + 1);
+                child.Ln.Parent = ln;
+                ln.Children.Add(child.Ln);
+                pending.Children.Add(child);
+                childrenWidth += child.SubtreeWidth;
+            }
+            childrenWidth += o.GapX * (dirChildren.Count - 1);
+        }
+        else if (dirChildren.Count > 0)
+        {
+            ln.HasUnexpandedChildren = true;
+        }
+
+        pending.SubtreeWidth = Math.Max(width, childrenWidth);
+        return pending;
+    }
+
+    private static void Position(Pending pending, LayoutOptions o, float centerX, float frontZ)
+    {
+        var ln = pending.Ln;
+        float pz = frontZ + ln.PlatformSize.Y / 2;
+        ln.PlatformCenter = new Vector3(centerX, 0, pz);
+
+        foreach (var tower in pending.TowerOffsets)
+            ln.Towers.Add(tower with { Center = ln.PlatformCenter + tower.Center });
+
+        float totalW = pending.Children.Sum(c => c.SubtreeWidth) + o.GapX * Math.Max(0, pending.Children.Count - 1);
+        float cursor = centerX - totalW / 2;
+        float childFrontZ = pz + ln.PlatformSize.Y / 2 + o.GapZ;
+        foreach (var child in pending.Children)
+        {
+            Position(child, o, cursor + child.SubtreeWidth / 2, childFrontZ);
+            cursor += child.SubtreeWidth + o.GapX;
+        }
+    }
+}
