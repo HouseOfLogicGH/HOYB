@@ -27,6 +27,9 @@ public sealed class App
     private WireRenderer _wires = null!;
 
     private PickTarget? _hover;
+    private PickTarget? _selected;
+    private double _lastClickAt;
+    private LayoutNode? _lastClickNode;
 
     private Vector2 _lastMousePos;
     private Vector2 _lookDelta;
@@ -43,6 +46,7 @@ public sealed class App
     private double _lastRebuildAt = double.MinValue;
     private bool _sceneDirty;
     private bool _finalRebuildQueued;
+    private bool _flyOverviewOnSwap;
 
     public App(string? scanPath, bool smokeTest = false)
     {
@@ -73,7 +77,16 @@ public sealed class App
         _imgui = new ImGuiController(_gl, _window, _input);
 
         foreach (var mouse in _input.Mice)
+        {
             mouse.Scroll += (_, wheel) => _scrollDelta += wheel.Y;
+            mouse.Click += (m, button, pos) =>
+            {
+                if (button == MouseButton.Left) OnLeftClick();
+            };
+        }
+
+        foreach (var keyboard in _input.Keyboards)
+            keyboard.KeyDown += (kb, key, _) => OnKeyDown(key);
 
         _gl.Enable(EnableCap.DepthTest);
         _gl.Enable(EnableCap.Multisample);
@@ -166,11 +179,84 @@ public sealed class App
             _pendingScene = null;
             _scene = fresh;
             _hover = null; // instance indices changed
+            _selected = null;
             _boxes.Upload(fresh.Boxes);
             _wires.Upload(fresh.Wires);
+            if (_flyOverviewOnSwap)
+            {
+                _flyOverviewOnSwap = false;
+                FlyOverview();
+            }
         }
 
         UpdateHover();
+    }
+
+    private void OnLeftClick()
+    {
+        if (ImGui.GetIO().WantCaptureMouse || _hover is not { } hit) return;
+        _selected = hit;
+
+        if (hit.File is null && !hit.IsAggregate)
+        {
+            bool isDoubleClick = _elapsed - _lastClickAt < 0.40 && ReferenceEquals(_lastClickNode, hit.Dir);
+            _lastClickAt = _elapsed;
+            _lastClickNode = hit.Dir;
+
+            if (isDoubleClick)
+                ReRoot(hit.Dir.Node);
+            else
+                FlyToPlatform(hit.Dir);
+        }
+    }
+
+    private void OnKeyDown(Key key)
+    {
+        if (ImGui.GetIO().WantCaptureKeyboard) return;
+        switch (key)
+        {
+            case Key.Backspace when _focusNode?.Parent is { } parent:
+                ReRoot(parent);
+                break;
+            case Key.Home when _scan is { } scan && !ReferenceEquals(_focusNode, scan.Root):
+                ReRoot(scan.Root);
+                break;
+            case Key.F:
+                FlyOverview();
+                break;
+        }
+    }
+
+    /// <summary>Make a directory the world root; the new scene flies to overview when it lands.</summary>
+    private void ReRoot(FsNode node)
+    {
+        _focusNode = node;
+        _sceneDirty = true;
+        _flyOverviewOnSwap = true;
+        _lastRebuildAt = double.MinValue; // rebuild immediately, don't wait for the throttle
+    }
+
+    private void FlyToPlatform(LayoutNode ln)
+    {
+        float w = MathF.Max(ln.PlatformSize.X, ln.PlatformSize.Y);
+        var eye = ln.PlatformCenter + new Vector3(0, MathF.Max(5f, w * 0.5f), -(ln.PlatformSize.Y / 2 + MathF.Max(7f, w * 0.7f)));
+        _camera.FlyTo(eye, ln.PlatformCenter, 1.2f);
+    }
+
+    private void FlyOverview()
+    {
+        if (_scene is not { } s || s.PickTargets.Count == 0) return;
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        foreach (var t in s.PickTargets)
+        {
+            min = Vector3.Min(min, t.Min);
+            max = Vector3.Max(max, t.Max);
+        }
+        var center = (min + max) / 2;
+        float span = MathF.Max(max.X - min.X, max.Z - min.Z);
+        var eye = new Vector3(center.X, MathF.Max(14f, span * 0.30f), min.Z - MathF.Max(16f, span * 0.28f));
+        _camera.FlyTo(eye, center with { Y = 0 }, 1.4f);
     }
 
     private void UpdateHover()
