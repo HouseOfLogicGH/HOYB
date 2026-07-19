@@ -24,6 +24,9 @@ public sealed class App
     private readonly Camera _camera = new();
     private GridRenderer _grid = null!;
     private BoxRenderer _boxes = null!;
+    private WireRenderer _wires = null!;
+
+    private PickTarget? _hover;
 
     private Vector2 _lastMousePos;
     private Vector2 _lookDelta;
@@ -78,6 +81,7 @@ public sealed class App
 
         _grid = new GridRenderer(_gl);
         _boxes = new BoxRenderer(_gl);
+        _wires = new WireRenderer(_gl);
 
         if (_initialScanPath is not null)
             StartScan(_initialScanPath);
@@ -161,7 +165,32 @@ public sealed class App
         {
             _pendingScene = null;
             _scene = fresh;
+            _hover = null; // instance indices changed
             _boxes.Upload(fresh.Boxes);
+            _wires.Upload(fresh.Wires);
+        }
+
+        UpdateHover();
+    }
+
+    private void UpdateHover()
+    {
+        var previous = _hover;
+        _hover = null;
+        if (_scene is { } scene && !ImGui.GetIO().WantCaptureMouse)
+        {
+            var mouse = _input.Mice[0];
+            _hover = Picking.Pick(scene, _camera,
+                new Vector2(mouse.Position.X, mouse.Position.Y),
+                new Vector2(_window.FramebufferSize.X, _window.FramebufferSize.Y));
+        }
+
+        if (previous?.InstanceIndex != _hover?.InstanceIndex && _scene is { } s)
+        {
+            if (previous is { } p && p.InstanceIndex < s.Boxes.Count)
+                _boxes.SetEmissive(p.InstanceIndex, s.Boxes[p.InstanceIndex].Emissive);
+            if (_hover is { } h)
+                _boxes.SetEmissive(h.InstanceIndex, s.Boxes[h.InstanceIndex].Emissive + 1.1f);
         }
     }
 
@@ -204,8 +233,29 @@ public sealed class App
         var viewProj = _camera.View * _camera.Projection(aspect);
 
         _grid.Draw(viewProj, _camera.Position);
+        _wires.Draw(viewProj, _camera.Position);
         _boxes.Draw(viewProj, _camera.Position, (float)_elapsed);
 
+        if (_scene is { } scene)
+        {
+            var viewport = new Vector2(_window.FramebufferSize.X, _window.FramebufferSize.Y);
+            Ui.Labels.Draw(scene, _camera, viewport);
+            DrawHoverTooltip();
+        }
+
         _imgui.Render();
+    }
+
+    private void DrawHoverTooltip()
+    {
+        if (_hover is not { } h) return;
+        string text = h.File is { } file
+            ? $"{file.Name} — {Util.FormatBytes(h.SizeBytes)}"
+            : h.IsAggregate
+                ? $"{Util.FormatBytes(h.SizeBytes)} in smaller files"
+                : $"{h.Dir.Node.Name} — {Util.FormatBytes(h.Dir.Node.TotalSize)}, {h.Dir.Node.FileCount:N0} files"
+                  + (h.Dir.HasUnexpandedChildren ? "  (double-click to expand)" : "")
+                  + (h.Dir.Node.AccessDenied ? "  [ACCESS DENIED]" : "");
+        ImGui.SetTooltip(text);
     }
 }
