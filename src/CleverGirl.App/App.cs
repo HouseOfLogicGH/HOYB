@@ -213,6 +213,8 @@ public sealed class App
     {
         _initialScanPath = scanPath;
         _smokeTest = smokeTest;
+        if (smokeTest && double.TryParse(Environment.GetEnvironmentVariable("CG_SMOKE_SECONDS"), out double s))
+            _smokeSeconds = s;
 
         var options = WindowOptions.Default with
         {
@@ -359,7 +361,7 @@ public sealed class App
     private void OnUpdate(double dt)
     {
         _elapsed += dt;
-        if (_smokeTest && _elapsed > 8)
+        if (_smokeTest && _elapsed > _smokeSeconds)
             _window.Close();
 
         _frames++;
@@ -595,6 +597,7 @@ public sealed class App
     }
 
     private double _nextDumpAt = 1.5;
+    private double _smokeSeconds = 8;
 
     private unsafe void DumpFramebuffer(string path)
     {
