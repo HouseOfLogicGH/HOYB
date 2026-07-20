@@ -216,7 +216,7 @@ public sealed class App
     private float _scrollDelta;
 
     // scan + world state
-    private readonly LayoutOptions _layoutOptions = new();
+    private LayoutOptions _layoutOptions = new();
     private CancellationTokenSource? _scanCts;
     private ScanSession? _scan;
     private ScanProgress? _progress;
@@ -480,7 +480,22 @@ public sealed class App
             case Key.B:
                 _bloomEnabled = !_bloomEnabled;
                 break;
+            case Key.L:
+                ToggleHeightMode();
+                break;
         }
+    }
+
+    private void ToggleHeightMode()
+    {
+        var mode = _layoutOptions.Mode == HeightMode.Linear ? HeightMode.Logarithmic : HeightMode.Linear;
+        _layoutOptions = _layoutOptions with { Mode = mode };
+        _sceneDirty = true;
+        _lastRebuildAt = double.MinValue;
+        Ui.Toasts.Add(mode == HeightMode.Linear
+            ? "Height: linear (size to scale)"
+            : "Height: logarithmic (small files stay visible)",
+            new Vector4(0.65f, 0.95f, 1f, 1f));
     }
 
     /// <summary>Make a directory the world root; the new scene flies to overview when it lands.</summary>

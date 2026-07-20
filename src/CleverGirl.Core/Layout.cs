@@ -29,6 +29,15 @@ public sealed class LayoutNode
     public List<FsNode> CollapsedDirs { get; } = new();
 }
 
+/// <summary>How a tower's size on disk maps to its height.</summary>
+public enum HeightMode
+{
+    /// <summary>Height proportional to size; the biggest tower in view reaches MaxHeight. Hogs visibly dominate.</summary>
+    Linear,
+    /// <summary>Height proportional to log2(size); tiny files stay visible but large sizes compress together.</summary>
+    Logarithmic,
+}
+
 public sealed record LayoutOptions(
     int MaxDepth = 2,
     int MaxTowersPerPlatform = 64,
@@ -37,7 +46,9 @@ public sealed record LayoutOptions(
     float GapX = 3f,
     float GapZ = 8f,
     float MinHeight = 0.15f,
-    float HeightPerLog2 = 0.35f);
+    float HeightPerLog2 = 0.35f,
+    HeightMode Mode = HeightMode.Linear,
+    float MaxHeight = 14f);
 
 public static class LayoutEngine
 {
@@ -46,10 +57,22 @@ public static class LayoutEngine
     public const float MinPlatformSide = 2.5f;
     public const float PlatformThickness = 0.3f;
 
+    /// <summary>Logarithmic single-tower height (used by <see cref="HeightMode.Logarithmic"/>).</summary>
     public static float TowerHeight(long sizeOnDisk, LayoutOptions o)
     {
         if (sizeOnDisk <= 0) return o.MinHeight;
         return o.MinHeight + o.HeightPerLog2 * (float)Math.Log2(1 + sizeOnDisk / 1024.0);
+    }
+
+    /// <summary>Size mapped to [0,1] against a reference (the largest tower in view), per height mode. Shared by height and colour.</summary>
+    public static float NormalizedSize(long size, long reference, HeightMode mode)
+    {
+        if (size <= 0 || reference <= 0) return 0f;
+        if (mode == HeightMode.Linear)
+            return Math.Clamp((float)((double)size / reference), 0f, 1f);
+        double s = Math.Log2(1 + size / 1024.0);
+        double r = Math.Log2(1 + reference / 1024.0);
+        return r <= 0 ? 0f : (float)Math.Clamp(s / r, 0.0, 1.0);
     }
 
     /// <summary>Children fan out toward +Z from the focus root, which is centered at the origin.</summary>
@@ -57,7 +80,37 @@ public static class LayoutEngine
     {
         var root = BuildSkeleton(focusRoot, o, depth: 0);
         Position(root, o, centerX: 0, frontZ: -root.Ln.PlatformSize.Y / 2);
+
+        // Linear heights need the largest tower across the whole view as the reference.
+        if (o.Mode == HeightMode.Linear)
+        {
+            long reference = 1;
+            MaxTowerBytes(root.Ln, ref reference);
+            ApplyLinearHeights(root.Ln, reference, o);
+        }
         return root.Ln;
+    }
+
+    private static void MaxTowerBytes(LayoutNode ln, ref long max)
+    {
+        foreach (var t in ln.Towers)
+            if (t.SizeBytes > max) max = t.SizeBytes;
+        foreach (var c in ln.Children)
+            MaxTowerBytes(c, ref max);
+    }
+
+    private static void ApplyLinearHeights(LayoutNode ln, long reference, LayoutOptions o)
+    {
+        for (int i = 0; i < ln.Towers.Count; i++)
+        {
+            var t = ln.Towers[i];
+            float p = NormalizedSize(t.SizeBytes, reference, HeightMode.Linear);
+            float h = o.MinHeight + p * (o.MaxHeight - o.MinHeight);
+            var c = t.Center;
+            ln.Towers[i] = t with { Center = new Vector3(c.X, h / 2f, c.Z), Size = new Vector3(TowerBase, h, TowerBase) };
+        }
+        foreach (var child in ln.Children)
+            ApplyLinearHeights(child, reference, o);
     }
 
     private sealed class Pending

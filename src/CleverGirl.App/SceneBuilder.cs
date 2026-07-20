@@ -16,21 +16,19 @@ public static class SceneBuilder
     {
         var root = LayoutEngine.Layout(focusRoot, options);
 
-        // scene-wide max file size drives the color ramp
-        long maxFile = 1;
+        // scene-wide reference (largest tower, incl. aggregates) drives the colour ramp,
+        // matching how linear/log height is normalised so colour and height agree.
+        long reference = 1;
         FsNode? largestFile = null;
         Walk(root, ln =>
         {
             foreach (var t in ln.Towers)
             {
-                if (t.File is { } f && f.Kind == FsNodeKind.File && t.SizeBytes > maxFile)
-                {
-                    maxFile = t.SizeBytes;
+                if (t.SizeBytes > reference) reference = t.SizeBytes;
+                if (t.File is { } f && f.Kind == FsNodeKind.File && f.SizeOnDisk >= (largestFile?.SizeOnDisk ?? 0))
                     largestFile = f;
-                }
             }
         });
-        float logMax = MathF.Log2(1 + maxFile);
 
         var boxes = new List<BoxInstance>();
         var wires = new List<(Vector3, Vector3, Vector4)>();
@@ -69,8 +67,8 @@ public static class SceneBuilder
                 }
                 else
                 {
-                    float x = MathF.Log2(1 + t.SizeBytes) / logMax;
-                    color = SizeRamp(Math.Clamp(x, 0f, 1f));
+                    float x = LayoutEngine.NormalizedSize(t.SizeBytes, reference, options.Mode);
+                    color = SizeRamp(x);
                 }
 
                 picks.Add(new PickTarget(t.Center - t.Size / 2, t.Center + t.Size / 2, ln, t.File, t.IsAggregate, t.SizeBytes, boxes.Count));

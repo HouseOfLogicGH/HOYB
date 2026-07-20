@@ -141,7 +141,8 @@ public static class Hud
         ImGui.TextDisabled("WASD + Q/E fly   RMB-drag look   wheel: zoom");
         ImGui.TextDisabled("click: select + travel   double-click: enter folder");
         ImGui.TextDisabled("Esc: deselect   Backspace: up   Home: root");
-        ImGui.TextDisabled("F: frame all   F1: about   [< Drives]: change drive");
+        ImGui.TextDisabled("L: linear/log height   F: frame all   F1: about");
+        ImGui.TextDisabled("[< Drives]: change drive");
         ImGui.End();
     }
 

@@ -134,6 +134,46 @@ public class LayoutTests
     }
 
     [Fact]
+    public void Layout_LinearMode_BigFileMuchTallerThanSmall()
+    {
+        var root = Dir("root",
+            File("small", 5L * 1024 * 1024 * 1024),    // 5 GB
+            File("huge", 120L * 1024 * 1024 * 1024),   // 120 GB
+            File("tiny", 4096));
+        Scanner.Aggregate(root);
+
+        var layout = LayoutEngine.Layout(root, Opts with { Mode = HeightMode.Linear, MaxHeight = 12f, MinHeight = 0.15f });
+
+        float HeightOf(string name) => layout.Towers.Single(t => t.File?.Name == name).Size.Y;
+        float huge = HeightOf("huge");
+        float small = HeightOf("small");
+
+        Assert.InRange(huge, 11.5f, 12.01f);            // largest ≈ full height
+        Assert.True(huge / small > 10f, $"linear should make the hog tower: huge={huge}, small={small}");
+    }
+
+    [Fact]
+    public void Layout_LogMode_CompressesLargeRange()
+    {
+        var root = Dir("root",
+            File("small", 5L * 1024 * 1024 * 1024),
+            File("huge", 120L * 1024 * 1024 * 1024));
+        Scanner.Aggregate(root);
+
+        var layout = LayoutEngine.Layout(root, Opts with { Mode = HeightMode.Logarithmic });
+
+        float huge = layout.Towers.Single(t => t.File?.Name == "huge").Size.Y;
+        float small = layout.Towers.Single(t => t.File?.Name == "small").Size.Y;
+        Assert.True(huge / small < 2f, $"log compresses the range: huge={huge}, small={small}");
+    }
+
+    [Fact]
+    public void Layout_DefaultMode_IsLinear()
+    {
+        Assert.Equal(HeightMode.Linear, new LayoutOptions().Mode);
+    }
+
+    [Fact]
     public void Layout_ManyChildren_ArrangedInGridNotOneRow()
     {
         var dirs = Enumerable.Range(0, 9)
