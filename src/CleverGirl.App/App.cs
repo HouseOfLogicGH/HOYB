@@ -1,6 +1,7 @@
 using System.Numerics;
 using CleverGirl.App.Rendering;
 using CleverGirl.Core;
+using CleverGirl.Core.Mft;
 using ImGuiNET;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -30,8 +31,6 @@ public sealed class App
 
     private PickTarget? _hover;
     private PickTarget? _selected;
-    private double _lastClickAt;
-    private LayoutNode? _lastClickNode;
     private readonly Ui.Splash _splash = new();
     private readonly EasterEggs _easterEggs = new();
     private string _glRenderer = "";
@@ -43,6 +42,27 @@ public sealed class App
     internal double Elapsed => _elapsed;
 
     internal void RequestReRoot(FsNode node) => ReRoot(node);
+
+    internal bool HasSelection => _selected is not null;
+    internal void ClearSelection() => _selected = null;
+
+    /// <summary>Abandon the current scan and world, returning to the splash / drive picker.</summary>
+    internal void BackToDrivePicker()
+    {
+        _scanCts?.Cancel();
+        _scanCts = null;
+        _scan = null;
+        _scene = null;
+        _pendingScene = null;
+        _focusNode = null;
+        _progress = null;
+        _selected = null;
+        _hover = null;
+        _appliedHover = _appliedSelected = -1;
+        _finalRebuildQueued = false;
+        _elevationChoicePath = null;
+        _sceneDirty = false;
+    }
 
     internal void RequestOpen(FsNode node)
     {
@@ -115,6 +135,60 @@ public sealed class App
         Ui.Nedry.Draw(_elapsed, viewport);
     }
 
+    private void DrawElevationPrompt(Vector2 viewport)
+    {
+        if (_elevationChoicePath is not null && !_elevationModalOpen)
+        {
+            _elevationModalOpen = true;
+            ImGui.OpenPopup("Raptor speed?");
+        }
+
+        ImGui.SetNextWindowPos(viewport / 2, ImGuiCond.Appearing, new Vector2(0.5f, 0.5f));
+        if (!ImGui.BeginPopupModal("Raptor speed?", ref _elevationModalOpen, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            if (!_elevationModalOpen) _elevationChoicePath = null; // dismissed → back to splash
+            return;
+        }
+
+        string path = _elevationChoicePath!;
+        ImGui.TextWrapped($"Scan {path} at raptor speed?");
+        ImGui.TextDisabled("The MFT fast scan reads the NTFS Master File Table directly\nand needs Administrator rights. Whole-drive scans finish in seconds.");
+        ImGui.Spacing();
+
+        if (ImGui.Button("Relaunch as Administrator", new Vector2(210, 0)))
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+                {
+                    Arguments = $"\"{path}\"",
+                    UseShellExecute = true,
+                    Verb = "runas",
+                });
+                _window.Close();
+            }
+            catch (System.ComponentModel.Win32Exception) // 1223 = UAC declined
+            {
+                Ui.Toasts.Add("Staying un-elevated — using the normal scan", new Vector4(1f, 0.75f, 0.2f, 1f));
+                var p = path;
+                _elevationChoicePath = null;
+                _elevationModalOpen = false;
+                ImGui.CloseCurrentPopup();
+                StartScan(p, skipElevationPrompt: true);
+            }
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Continue without", new Vector2(140, 0)))
+        {
+            var p = path;
+            _elevationChoicePath = null;
+            _elevationModalOpen = false;
+            ImGui.CloseCurrentPopup();
+            StartScan(p, skipElevationPrompt: true);
+        }
+        ImGui.EndPopup();
+    }
+
     private void ExecuteDelete(FsNode node)
     {
         switch (Trash.MoveToTrash(node.FullPath, out string? error))
@@ -142,7 +216,8 @@ public sealed class App
     private float _scrollDelta;
 
     // scan + world state
-    private readonly LayoutOptions _layoutOptions = new();
+    private LayoutOptions _layoutOptions = new();
+    private CancellationTokenSource? _scanCts;
     private ScanSession? _scan;
     private ScanProgress? _progress;
     private FsNode? _focusNode;
@@ -158,6 +233,8 @@ public sealed class App
     {
         _initialScanPath = scanPath;
         _smokeTest = smokeTest;
+        if (smokeTest && double.TryParse(Environment.GetEnvironmentVariable("CG_SMOKE_SECONDS"), out double s))
+            _smokeSeconds = s;
 
         var options = WindowOptions.Default with
         {
@@ -188,10 +265,16 @@ public sealed class App
 
         foreach (var mouse in _input.Mice)
         {
+            mouse.DoubleClickTime = 300; // snappier single-click select (Silk delays Click by this window)
             mouse.Scroll += (_, wheel) => _scrollDelta += wheel.Y;
             mouse.Click += (m, button, pos) =>
             {
                 if (button == MouseButton.Left) OnLeftClick();
+            };
+            // Silk emits DoubleClick as its own event (not a second Click), so re-root here.
+            mouse.DoubleClick += (m, button, pos) =>
+            {
+                if (button == MouseButton.Left) OnDoubleClick();
             };
         }
 
@@ -222,12 +305,33 @@ public sealed class App
             Console.WriteLine($"GL: {_gl.GetStringS(StringName.Version)} | {_gl.GetStringS(StringName.Renderer)}");
     }
 
-    private void StartScan(string path)
+    private string? _elevationChoicePath;
+    private bool _elevationModalOpen;
+    private string? _lastNoteToasted;
+
+    private void StartScan(string path, bool skipElevationPrompt = false)
     {
-        var progress = new Progress<ScanProgress>(p => _progress = p);
+        // NTFS drive root without elevation: offer the raptor-speed MFT relaunch first
+        if (!skipElevationPrompt && OperatingSystem.IsWindows()
+            && !MftScanner.IsElevated && MftScanner.IsNtfsVolumeRoot(path))
+        {
+            _elevationChoicePath = path;
+            return;
+        }
+
+        var progress = new Progress<ScanProgress>(p =>
+        {
+            _progress = p;
+            if (p.Note is not null && p.Note != "MFT" && p.Note != _lastNoteToasted)
+            {
+                _lastNoteToasted = p.Note;
+                Ui.Toasts.Add(p.Note, new Vector4(1f, 0.75f, 0.2f, 1f), 6);
+            }
+        });
         try
         {
-            _scan = Scanner.Start(path, progress);
+            _scanCts = new CancellationTokenSource();
+            _scan = Scanner.Start(path, progress, _scanCts.Token);
         }
         catch (Exception e)
         {
@@ -284,7 +388,7 @@ public sealed class App
     private void OnUpdate(double dt)
     {
         _elapsed += dt;
-        if (_smokeTest && _elapsed > 8)
+        if (_smokeTest && _elapsed > _smokeSeconds)
             _window.Close();
 
         _frames++;
@@ -327,24 +431,30 @@ public sealed class App
         UpdateHover();
     }
 
+    /// <summary>Single click: select the target and travel to its folder (a file travels to its parent folder).</summary>
     private void OnLeftClick()
     {
-        if (ImGui.GetIO().WantCaptureMouse || _hover is not { } hit) return;
+        if (ImGui.GetIO().WantCaptureMouse) return;
+        if (_hover is not { } hit)
+        {
+            _selected = null; // clicking empty space clears the selection
+            return;
+        }
         _selected = hit;
         if (_scene is { } scene)
             _easterEggs.OnSelect(hit, scene);
 
-        if (hit.File is null && !hit.IsAggregate)
-        {
-            bool isDoubleClick = _elapsed - _lastClickAt < 0.40 && ReferenceEquals(_lastClickNode, hit.Dir);
-            _lastClickAt = _elapsed;
-            _lastClickNode = hit.Dir;
+        // hit.Dir is the platform the target belongs to: the folder itself, or a file's parent folder.
+        FlyToPlatform(hit.Dir);
+    }
 
-            if (isDoubleClick)
-                ReRoot(hit.Dir.Node);
-            else
-                FlyToPlatform(hit.Dir);
-        }
+    /// <summary>Double click: enter the folder (a file enters its parent folder), re-rooting the world there.</summary>
+    private void OnDoubleClick()
+    {
+        if (ImGui.GetIO().WantCaptureMouse || _hover is not { } hit) return;
+        if (hit.Dir.IsAggregateDirs) return; // "+ N folders" is synthetic — can't enter it
+        _selected = hit;
+        ReRoot(hit.Dir.Node);
     }
 
     private void OnKeyDown(Key key)
@@ -352,6 +462,9 @@ public sealed class App
         if (ImGui.GetIO().WantCaptureKeyboard) return;
         switch (key)
         {
+            case Key.Escape when _selected is not null:
+                _selected = null;
+                break;
             case Key.Backspace when _focusNode?.Parent is { } parent:
                 ReRoot(parent);
                 break;
@@ -367,12 +480,28 @@ public sealed class App
             case Key.B:
                 _bloomEnabled = !_bloomEnabled;
                 break;
+            case Key.L:
+                ToggleHeightMode();
+                break;
         }
+    }
+
+    private void ToggleHeightMode()
+    {
+        var mode = _layoutOptions.Mode == HeightMode.Linear ? HeightMode.Logarithmic : HeightMode.Linear;
+        _layoutOptions = _layoutOptions with { Mode = mode };
+        _sceneDirty = true;
+        _lastRebuildAt = double.MinValue;
+        Ui.Toasts.Add(mode == HeightMode.Linear
+            ? "Height: linear (size to scale)"
+            : "Height: logarithmic (small files stay visible)",
+            new Vector4(0.65f, 0.95f, 1f, 1f));
     }
 
     /// <summary>Make a directory the world root; the new scene flies to overview when it lands.</summary>
     private void ReRoot(FsNode node)
     {
+        if (node.FullPath.EndsWith("::collapsed", StringComparison.Ordinal)) return; // synthetic aggregate
         _focusNode = node;
         _sceneDirty = true;
         _flyOverviewOnSwap = true;
@@ -504,6 +633,7 @@ public sealed class App
             DrawDialogs(viewportSize);
         }
 
+        DrawElevationPrompt(viewportSize);
         Ui.About.Draw(_glRenderer, viewportSize);
         Ui.Toasts.Draw(dt, viewportSize);
 
@@ -518,6 +648,7 @@ public sealed class App
     }
 
     private double _nextDumpAt = 1.5;
+    private double _smokeSeconds = 8;
 
     private unsafe void DumpFramebuffer(string path)
     {

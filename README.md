@@ -19,6 +19,44 @@ dotnet run --project src/CleverGirl.App -- D:\some\folder   # scan straight away
 
 The world streams in while the scan runs. Requires .NET 8 and OpenGL 3.3.
 
+## Fast scanning (Windows, NTFS)
+
+On Windows, scanning a whole NTFS drive reads the **Master File Table**
+directly, like WizTree — a full `C:\` scan drops from ~65 s (directory walk)
+to ~12 s. This needs Administrator rights, so picking a drive root while
+un-elevated shows a **"Raptor speed?"** prompt:
+
+- **Relaunch as Administrator** — restarts elevated and MFT-scans immediately.
+- **Continue without** — uses the normal parallel directory walk.
+
+Already elevated? The MFT scan runs automatically for NTFS drive roots. Any
+MFT failure (odd volume, revoked access) silently falls back to the walk with
+a toast explaining why. Scanning a subfolder (not a drive root) always uses
+the walk.
+
+## Finding folders (declutter)
+
+A drive has far too many folders to show them all. Per level, CleverGirl
+renders the **14 largest subdirectories** as platforms; the rest collapse
+into a single dimmed **`+ N folders`** platform. Select it to list the hidden
+folders (by size) in the side panel and click one to zoom in. Space hogs stay
+visible; the long tail stays reachable in a click or two. The world expands
+**2 levels** below the focused folder — double-click any platform to re-root
+there and reveal its next two levels.
+
+Each subdirectory carries a chunky **size pillar** whose height is the folder's
+*total* size (not just its direct files), so a folder whose space lives deep in
+sub-subfolders still towers at a glance. Clicking a pillar selects that folder;
+double-clicking enters it.
+
+## Height: linear vs logarithmic
+
+By default tower height is **linear** — proportional to size, scaled so the
+largest item in view reaches full height. A 120 GB item visibly dwarfs a 5 GB
+one. Press **`L`** to switch to **logarithmic**, which keeps tiny files visible
+at the cost of compressing large sizes together. The colour ramp
+(cyan → amber → red) follows the same scale.
+
 ## Controls
 
 | Input | Action |

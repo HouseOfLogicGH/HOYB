@@ -96,6 +96,154 @@ public class LayoutTests
     }
 
     [Fact]
+    public void Layout_ManyDirs_CapsAtMaxAndAggregatesRest()
+    {
+        var dirs = Enumerable.Range(0, 20)
+            .Select(i => Dir($"d{i}", File($"f{i}", 1_000_000L * (20 - i))))
+            .ToArray();
+        var root = Dir("root", dirs);
+        Scanner.Aggregate(root);
+
+        var layout = LayoutEngine.Layout(root, Opts);
+
+        var real = layout.Children.Where(c => !c.IsAggregateDirs).ToList();
+        var agg = layout.Children.Where(c => c.IsAggregateDirs).ToList();
+        Assert.Equal(Opts.MaxDirsPerLevel, real.Count);
+        Assert.Single(agg);
+
+        // the kept platforms are the largest dirs
+        long minKept = real.Min(c => c.Node.TotalSize);
+        long maxCollapsed = agg[0].CollapsedDirs.Max(d => d.TotalSize);
+        Assert.True(minKept >= maxCollapsed);
+
+        // collapsed list: the 6 smallest, sorted desc, sum matches synthetic node
+        Assert.Equal(20 - Opts.MaxDirsPerLevel, agg[0].CollapsedDirs.Count);
+        Assert.Equal(agg[0].CollapsedDirs.OrderByDescending(d => d.TotalSize), agg[0].CollapsedDirs);
+        Assert.Equal(agg[0].CollapsedDirs.Sum(d => d.TotalSize), agg[0].Node.TotalSize);
+        Assert.Equal($"+ {20 - Opts.MaxDirsPerLevel} folders", agg[0].Node.Name);
+
+        // aggregate platform participates in the row without overlapping siblings
+        foreach (var p in layout.Children)
+        foreach (var q in layout.Children)
+        {
+            if (ReferenceEquals(p, q)) continue;
+            bool sepX = Math.Abs(p.PlatformCenter.X - q.PlatformCenter.X) * 2 >= p.PlatformSize.X + q.PlatformSize.X;
+            bool sepZ = Math.Abs(p.PlatformCenter.Z - q.PlatformCenter.Z) * 2 >= p.PlatformSize.Y + q.PlatformSize.Y;
+            Assert.True(sepX || sepZ, $"{p.Node.Name} overlaps {q.Node.Name}");
+        }
+    }
+
+    [Fact]
+    public void Layout_LinearMode_BigFileMuchTallerThanSmall()
+    {
+        var root = Dir("root",
+            File("small", 5L * 1024 * 1024 * 1024),    // 5 GB
+            File("huge", 120L * 1024 * 1024 * 1024),   // 120 GB
+            File("tiny", 4096));
+        Scanner.Aggregate(root);
+
+        var layout = LayoutEngine.Layout(root, Opts with { Mode = HeightMode.Linear, MaxHeight = 12f, MinHeight = 0.15f });
+
+        float HeightOf(string name) => layout.Towers.Single(t => t.File?.Name == name).Size.Y;
+        float huge = HeightOf("huge");
+        float small = HeightOf("small");
+
+        Assert.InRange(huge, 11.5f, 12.01f);            // largest ≈ full height
+        Assert.True(huge / small > 10f, $"linear should make the hog tower: huge={huge}, small={small}");
+    }
+
+    [Fact]
+    public void Layout_LogMode_CompressesLargeRange()
+    {
+        var root = Dir("root",
+            File("small", 5L * 1024 * 1024 * 1024),
+            File("huge", 120L * 1024 * 1024 * 1024));
+        Scanner.Aggregate(root);
+
+        var layout = LayoutEngine.Layout(root, Opts with { Mode = HeightMode.Logarithmic });
+
+        float huge = layout.Towers.Single(t => t.File?.Name == "huge").Size.Y;
+        float small = layout.Towers.Single(t => t.File?.Name == "small").Size.Y;
+        Assert.True(huge / small < 2f, $"log compresses the range: huge={huge}, small={small}");
+    }
+
+    [Fact]
+    public void Layout_DefaultMode_IsLinear()
+    {
+        Assert.Equal(HeightMode.Linear, new LayoutOptions().Mode);
+    }
+
+    [Fact]
+    public void Layout_Subdirectory_HasSizePillarScaledToTotal()
+    {
+        // A folder whose space lives in subfolders should still show where it is:
+        // each subfolder gets a pillar sized by its total.
+        var root = Dir("root",
+            Dir("big", File("g", 100L * 1024 * 1024 * 1024)),   // 100 GB
+            Dir("small", File("s", 1024 * 1024)),               // 1 MB
+            File("loose", 4096));                               // a small direct file
+        Scanner.Aggregate(root);
+
+        var layout = LayoutEngine.Layout(root, Opts with { Mode = HeightMode.Linear, MaxHeight = 12f });
+
+        var big = layout.Children.Single(c => c.Node.Name == "big");
+        var small = layout.Children.Single(c => c.Node.Name == "small");
+        var bigPillar = big.Towers.Single(t => t.IsDirPillar);
+        var smallPillar = small.Towers.Single(t => t.IsDirPillar);
+
+        Assert.Equal(big.Node.TotalSize, bigPillar.SizeBytes);
+        Assert.InRange(bigPillar.Size.Y, 11.5f, 12.01f);                 // biggest folder ≈ full height
+        Assert.True(bigPillar.Size.Y > smallPillar.Size.Y * 10,
+            $"big folder should tower: big={bigPillar.Size.Y}, small={smallPillar.Size.Y}");
+
+        // the focus root itself gets no pillar (it represents the whole view)
+        Assert.DoesNotContain(layout.Towers, t => t.IsDirPillar);
+    }
+
+    [Fact]
+    public void Layout_ManyChildren_ArrangedInGridNotOneRow()
+    {
+        var dirs = Enumerable.Range(0, 9)
+            .Select(i => Dir($"d{i}", File($"f{i}", 1_000_000)))
+            .ToArray();
+        var root = Dir("root", dirs);
+        Scanner.Aggregate(root);
+
+        var layout = LayoutEngine.Layout(root, Opts);
+
+        // children should occupy multiple rows (distinct Z bands), not a single row
+        int distinctRows = layout.Children
+            .Select(c => MathF.Round(c.PlatformCenter.Z, 1))
+            .Distinct()
+            .Count();
+        Assert.True(distinctRows >= 2, $"expected multiple rows, got {distinctRows}");
+
+        // and the overall footprint should be roughly square, not massively elongated
+        float minX = layout.Children.Min(c => c.PlatformCenter.X - c.PlatformSize.X / 2);
+        float maxX = layout.Children.Max(c => c.PlatformCenter.X + c.PlatformSize.X / 2);
+        float minZ = layout.Children.Min(c => c.PlatformCenter.Z - c.PlatformSize.Y / 2);
+        float maxZ = layout.Children.Max(c => c.PlatformCenter.Z + c.PlatformSize.Y / 2);
+        float aspect = (maxX - minX) / (maxZ - minZ);
+        Assert.InRange(aspect, 0.25f, 4f);
+    }
+
+    [Fact]
+    public void Layout_FewDirs_NoAggregatePlatform()
+    {
+        var root = Dir("root", Dir("a", File("f", 100)), Dir("b", File("g", 200)));
+        Scanner.Aggregate(root);
+        var layout = LayoutEngine.Layout(root, Opts);
+        Assert.Equal(2, layout.Children.Count);
+        Assert.DoesNotContain(layout.Children, c => c.IsAggregateDirs);
+    }
+
+    [Fact]
+    public void Layout_DefaultDepth_IsTwo()
+    {
+        Assert.Equal(2, new LayoutOptions().MaxDepth);
+    }
+
+    [Fact]
     public void Layout_DepthCutoff_MarksUnexpandedChildren()
     {
         var deep = Dir("d1", Dir("d2", Dir("d3", Dir("d4", File("leaf", 42)))));
