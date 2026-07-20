@@ -31,8 +31,6 @@ public sealed class App
 
     private PickTarget? _hover;
     private PickTarget? _selected;
-    private double _lastClickAt;
-    private LayoutNode? _lastClickNode;
     private readonly Ui.Splash _splash = new();
     private readonly EasterEggs _easterEggs = new();
     private string _glRenderer = "";
@@ -245,10 +243,16 @@ public sealed class App
 
         foreach (var mouse in _input.Mice)
         {
+            mouse.DoubleClickTime = 300; // snappier single-click select (Silk delays Click by this window)
             mouse.Scroll += (_, wheel) => _scrollDelta += wheel.Y;
             mouse.Click += (m, button, pos) =>
             {
                 if (button == MouseButton.Left) OnLeftClick();
+            };
+            // Silk emits DoubleClick as its own event (not a second Click), so re-root here.
+            mouse.DoubleClick += (m, button, pos) =>
+            {
+                if (button == MouseButton.Left) OnDoubleClick();
             };
         }
 
@@ -404,6 +408,7 @@ public sealed class App
         UpdateHover();
     }
 
+    /// <summary>Single click: select the target and travel to its folder (a file travels to its parent folder).</summary>
     private void OnLeftClick()
     {
         if (ImGui.GetIO().WantCaptureMouse || _hover is not { } hit) return;
@@ -411,17 +416,17 @@ public sealed class App
         if (_scene is { } scene)
             _easterEggs.OnSelect(hit, scene);
 
-        if (hit.File is null && !hit.IsAggregate)
-        {
-            bool isDoubleClick = _elapsed - _lastClickAt < 0.40 && ReferenceEquals(_lastClickNode, hit.Dir);
-            _lastClickAt = _elapsed;
-            _lastClickNode = hit.Dir;
+        // hit.Dir is the platform the target belongs to: the folder itself, or a file's parent folder.
+        FlyToPlatform(hit.Dir);
+    }
 
-            if (isDoubleClick && !hit.Dir.IsAggregateDirs)
-                ReRoot(hit.Dir.Node);
-            else
-                FlyToPlatform(hit.Dir);
-        }
+    /// <summary>Double click: enter the folder (a file enters its parent folder), re-rooting the world there.</summary>
+    private void OnDoubleClick()
+    {
+        if (ImGui.GetIO().WantCaptureMouse || _hover is not { } hit) return;
+        if (hit.Dir.IsAggregateDirs) return; // "+ N folders" is synthetic — can't enter it
+        _selected = hit;
+        ReRoot(hit.Dir.Node);
     }
 
     private void OnKeyDown(Key key)

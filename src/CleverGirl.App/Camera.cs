@@ -50,10 +50,16 @@ public sealed class Camera
     public void CancelFlight() => _flying = false;
 
     /// <param name="move">local-space move input: X = strafe, Y = up/down, Z = forward.</param>
-    public void Update(float dt, Vector3 move, Vector2 lookDelta, float speedScroll)
+    /// <param name="zoom">mouse-wheel notches; positive glides forward along the view direction.</param>
+    public void Update(float dt, Vector3 move, Vector2 lookDelta, float zoom)
     {
-        if (speedScroll != 0)
-            MoveSpeed = Math.Clamp(MoveSpeed * MathF.Pow(1.2f, speedScroll), 1f, 400f);
+        if (zoom != 0)
+        {
+            // step grows with altitude so zooming feels the same up close and far out
+            float step = MathF.Max(2.5f, MathF.Abs(Position.Y) * 0.22f);
+            Position += Forward * zoom * step;
+            _flying = false;
+        }
 
         if (lookDelta != Vector2.Zero)
         {

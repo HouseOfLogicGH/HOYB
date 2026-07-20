@@ -82,9 +82,22 @@ public static class Hud
             ImGui.TextColored(new Vector4(0.65f, 0.95f, 1f, 1f), node.Name);
             ImGui.Separator();
             ImGui.TextWrapped(node.FullPath);
-            ImGui.Text($"Size on disk: {Util.FormatBytes(node.Kind == FsNodeKind.Directory ? node.TotalSize : node.SizeOnDisk)}");
+
             if (node.IsDirectory)
-                ImGui.Text($"Files: {node.FileCount:N0}");
+            {
+                ImGui.TextColored(new Vector4(0.4f, 0.95f, 0.55f, 1f),
+                    $"Space used by files here: {Util.FormatBytes(node.TotalSize)}");
+                ImGui.Text($"Contains {node.FileCount:N0} files");
+                ImGui.TextDisabled("Double-click to enter · Backspace to go up");
+            }
+            else
+            {
+                ImGui.TextColored(new Vector4(0.4f, 0.95f, 0.55f, 1f),
+                    $"Size on disk: {Util.FormatBytes(node.SizeOnDisk)}");
+                if (node.Parent is { } parent)
+                    ImGui.TextDisabled($"in {parent.Name}");
+            }
+
             if (node.Kind == FsNodeKind.Symlink)
                 ImGui.TextColored(new Vector4(0.15f, 0.85f, 0.30f, 1f), "Symbolic link");
             if (node.AccessDenied)
@@ -108,9 +121,9 @@ public static class Hud
         ImGui.SetNextWindowPos(new Vector2(12, viewport.Y - 12), ImGuiCond.Always, new Vector2(0, 1));
         ImGui.SetNextWindowBgAlpha(0.55f);
         ImGui.Begin("Controls", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoFocusOnAppearing);
-        ImGui.TextDisabled("WASD + Q/E fly   RMB-drag look   wheel speed");
-        ImGui.TextDisabled("click: travel   double-click: focus   Backspace: up");
-        ImGui.TextDisabled("Home: root   F: frame all   F1: about");
+        ImGui.TextDisabled("WASD + Q/E fly   RMB-drag look   wheel: zoom");
+        ImGui.TextDisabled("click: select + travel   double-click: enter folder");
+        ImGui.TextDisabled("Backspace: up   Home: root   F: frame all   F1: about");
         ImGui.End();
     }
 
