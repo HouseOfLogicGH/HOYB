@@ -134,6 +134,33 @@ public class LayoutTests
     }
 
     [Fact]
+    public void Layout_ManyChildren_ArrangedInGridNotOneRow()
+    {
+        var dirs = Enumerable.Range(0, 9)
+            .Select(i => Dir($"d{i}", File($"f{i}", 1_000_000)))
+            .ToArray();
+        var root = Dir("root", dirs);
+        Scanner.Aggregate(root);
+
+        var layout = LayoutEngine.Layout(root, Opts);
+
+        // children should occupy multiple rows (distinct Z bands), not a single row
+        int distinctRows = layout.Children
+            .Select(c => MathF.Round(c.PlatformCenter.Z, 1))
+            .Distinct()
+            .Count();
+        Assert.True(distinctRows >= 2, $"expected multiple rows, got {distinctRows}");
+
+        // and the overall footprint should be roughly square, not massively elongated
+        float minX = layout.Children.Min(c => c.PlatformCenter.X - c.PlatformSize.X / 2);
+        float maxX = layout.Children.Max(c => c.PlatformCenter.X + c.PlatformSize.X / 2);
+        float minZ = layout.Children.Min(c => c.PlatformCenter.Z - c.PlatformSize.Y / 2);
+        float maxZ = layout.Children.Max(c => c.PlatformCenter.Z + c.PlatformSize.Y / 2);
+        float aspect = (maxX - minX) / (maxZ - minZ);
+        Assert.InRange(aspect, 0.25f, 4f);
+    }
+
+    [Fact]
     public void Layout_FewDirs_NoAggregatePlatform()
     {
         var root = Dir("root", Dir("a", File("f", 100)), Dir("b", File("g", 200)));

@@ -63,7 +63,10 @@ public static class LayoutEngine
     private sealed class Pending
     {
         public required LayoutNode Ln;
-        public float SubtreeWidth;
+        public float SubtreeWidth;   // X extent of this node's platform + all descendants
+        public float SubtreeDepth;   // Z extent of the same
+        public float RelX;           // X of this child's center, relative to the parent node's center
+        public float RelFrontZ;      // front Z of this child's subtree, relative to the children-block front
         public List<TowerInstance> TowerOffsets = new();
         public List<Pending> Children = new();
     }
@@ -105,7 +108,6 @@ public static class LayoutEngine
 
         // Subdirectories
         var dirChildren = node.Children.Where(c => c.IsDirectory).OrderByDescending(c => c.TotalSize).ToList();
-        float childrenWidth = 0;
         if (dirChildren.Count > 0 && depth < o.MaxDepth)
         {
             var keptDirs = dirChildren.Take(o.MaxDirsPerLevel).ToList();
@@ -117,7 +119,6 @@ public static class LayoutEngine
                 child.Ln.Parent = ln;
                 ln.Children.Add(child.Ln);
                 pending.Children.Add(child);
-                childrenWidth += child.SubtreeWidth;
             }
 
             if (collapsed.Count > 0)
@@ -136,20 +137,84 @@ public static class LayoutEngine
                 aggLn.CollapsedDirs.AddRange(collapsed);
                 aggLn.Parent = ln;
                 ln.Children.Add(aggLn);
-                var aggPending = new Pending { Ln = aggLn, SubtreeWidth = aggLn.PlatformSize.X };
-                pending.Children.Add(aggPending);
-                childrenWidth += aggPending.SubtreeWidth;
+                pending.Children.Add(new Pending
+                {
+                    Ln = aggLn,
+                    SubtreeWidth = aggLn.PlatformSize.X,
+                    SubtreeDepth = aggLn.PlatformSize.Y,
+                });
             }
-
-            childrenWidth += o.GapX * (pending.Children.Count - 1);
         }
         else if (dirChildren.Count > 0)
         {
             ln.HasUnexpandedChildren = true;
         }
 
-        pending.SubtreeWidth = Math.Max(width, childrenWidth);
+        ArrangeChildren(pending, o);
         return pending;
+    }
+
+    /// <summary>
+    /// Packs a node's children into a roughly square grid of rows sitting behind the
+    /// platform (instead of one long row), and records the node's own subtree extents.
+    /// </summary>
+    private static void ArrangeChildren(Pending pending, LayoutOptions o)
+    {
+        float platformW = pending.Ln.PlatformSize.X;
+        float platformD = pending.Ln.PlatformSize.Y;
+
+        var kids = pending.Children;
+        if (kids.Count == 0)
+        {
+            pending.SubtreeWidth = platformW;
+            pending.SubtreeDepth = platformD;
+            return;
+        }
+
+        int n = kids.Count;
+        int cols = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(n)));
+        int rows = (int)Math.Ceiling(n / (double)cols);
+
+        var rowWidth = new float[rows];
+        var rowDepth = new float[rows];
+        float blockWidth = 0;
+        for (int r = 0; r < rows; r++)
+        {
+            float w = 0, d = 0;
+            int count = 0;
+            for (int c = 0; c < cols; c++)
+            {
+                int idx = r * cols + c;
+                if (idx >= n) break;
+                w += kids[idx].SubtreeWidth;
+                d = Math.Max(d, kids[idx].SubtreeDepth);
+                count++;
+            }
+            if (count > 0) w += o.GapX * (count - 1);
+            rowWidth[r] = w;
+            rowDepth[r] = d;
+            blockWidth = Math.Max(blockWidth, w);
+        }
+        float blockDepth = rowDepth.Sum() + o.GapZ * (rows - 1);
+
+        float rowFrontZ = 0;
+        for (int r = 0; r < rows; r++)
+        {
+            float cursor = -rowWidth[r] / 2f; // center each row on the parent's X
+            for (int c = 0; c < cols; c++)
+            {
+                int idx = r * cols + c;
+                if (idx >= n) break;
+                var kid = kids[idx];
+                kid.RelX = cursor + kid.SubtreeWidth / 2f;
+                kid.RelFrontZ = rowFrontZ;
+                cursor += kid.SubtreeWidth + o.GapX;
+            }
+            rowFrontZ += rowDepth[r] + o.GapZ;
+        }
+
+        pending.SubtreeWidth = Math.Max(platformW, blockWidth);
+        pending.SubtreeDepth = platformD + o.GapZ + blockDepth;
     }
 
     private static void Position(Pending pending, LayoutOptions o, float centerX, float frontZ)
@@ -161,13 +226,10 @@ public static class LayoutEngine
         foreach (var tower in pending.TowerOffsets)
             ln.Towers.Add(tower with { Center = ln.PlatformCenter + tower.Center });
 
-        float totalW = pending.Children.Sum(c => c.SubtreeWidth) + o.GapX * Math.Max(0, pending.Children.Count - 1);
-        float cursor = centerX - totalW / 2;
-        float childFrontZ = pz + ln.PlatformSize.Y / 2 + o.GapZ;
+        if (pending.Children.Count == 0) return;
+
+        float childBlockFrontZ = frontZ + ln.PlatformSize.Y + o.GapZ;
         foreach (var child in pending.Children)
-        {
-            Position(child, o, cursor + child.SubtreeWidth / 2, childFrontZ);
-            cursor += child.SubtreeWidth + o.GapX;
-        }
+            Position(child, o, centerX + child.RelX, childBlockFrontZ + child.RelFrontZ);
     }
 }

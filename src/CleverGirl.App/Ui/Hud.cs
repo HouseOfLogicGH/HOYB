@@ -18,6 +18,13 @@ public static class Hud
         ImGui.SetNextWindowPos(new Vector2(12, 12), ImGuiCond.Always);
         ImGui.Begin("##status", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove);
 
+        // "Drives" returns to the splash to pick a different drive
+        if (ImGui.SmallButton("< Drives"))
+            app.BackToDrivePicker();
+        ImGui.SameLine();
+        ImGui.TextDisabled("|");
+        ImGui.SameLine();
+
         // breadcrumb: scan root → focus
         var chain = new List<FsNode>();
         for (var n = app.FocusNode; n is not null; n = n.Parent)
@@ -56,6 +63,16 @@ public static class Hud
         ImGui.SetNextWindowPos(new Vector2(viewport.X - 372, 12), ImGuiCond.Always);
         ImGui.SetNextWindowSize(new Vector2(360, 0));
         ImGui.Begin("##selected", ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoTitleBar);
+
+        // close button (also: Esc, or click empty space)
+        float closeX = ImGui.GetWindowWidth() - 30;
+        ImGui.SetCursorPosX(closeX);
+        if (ImGui.SmallButton("X##deselect"))
+        {
+            app.ClearSelection();
+            ImGui.End();
+            return;
+        }
 
         if (sel.IsAggregate)
         {
@@ -123,7 +140,8 @@ public static class Hud
         ImGui.Begin("Controls", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoFocusOnAppearing);
         ImGui.TextDisabled("WASD + Q/E fly   RMB-drag look   wheel: zoom");
         ImGui.TextDisabled("click: select + travel   double-click: enter folder");
-        ImGui.TextDisabled("Backspace: up   Home: root   F: frame all   F1: about");
+        ImGui.TextDisabled("Esc: deselect   Backspace: up   Home: root");
+        ImGui.TextDisabled("F: frame all   F1: about   [< Drives]: change drive");
         ImGui.End();
     }
 

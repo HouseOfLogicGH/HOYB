@@ -43,6 +43,27 @@ public sealed class App
 
     internal void RequestReRoot(FsNode node) => ReRoot(node);
 
+    internal bool HasSelection => _selected is not null;
+    internal void ClearSelection() => _selected = null;
+
+    /// <summary>Abandon the current scan and world, returning to the splash / drive picker.</summary>
+    internal void BackToDrivePicker()
+    {
+        _scanCts?.Cancel();
+        _scanCts = null;
+        _scan = null;
+        _scene = null;
+        _pendingScene = null;
+        _focusNode = null;
+        _progress = null;
+        _selected = null;
+        _hover = null;
+        _appliedHover = _appliedSelected = -1;
+        _finalRebuildQueued = false;
+        _elevationChoicePath = null;
+        _sceneDirty = false;
+    }
+
     internal void RequestOpen(FsNode node)
     {
         switch (FileOps.Open(node.FullPath, out string? error))
@@ -196,6 +217,7 @@ public sealed class App
 
     // scan + world state
     private readonly LayoutOptions _layoutOptions = new();
+    private CancellationTokenSource? _scanCts;
     private ScanSession? _scan;
     private ScanProgress? _progress;
     private FsNode? _focusNode;
@@ -308,7 +330,8 @@ public sealed class App
         });
         try
         {
-            _scan = Scanner.Start(path, progress);
+            _scanCts = new CancellationTokenSource();
+            _scan = Scanner.Start(path, progress, _scanCts.Token);
         }
         catch (Exception e)
         {
@@ -411,7 +434,12 @@ public sealed class App
     /// <summary>Single click: select the target and travel to its folder (a file travels to its parent folder).</summary>
     private void OnLeftClick()
     {
-        if (ImGui.GetIO().WantCaptureMouse || _hover is not { } hit) return;
+        if (ImGui.GetIO().WantCaptureMouse) return;
+        if (_hover is not { } hit)
+        {
+            _selected = null; // clicking empty space clears the selection
+            return;
+        }
         _selected = hit;
         if (_scene is { } scene)
             _easterEggs.OnSelect(hit, scene);
@@ -434,6 +462,9 @@ public sealed class App
         if (ImGui.GetIO().WantCaptureKeyboard) return;
         switch (key)
         {
+            case Key.Escape when _selected is not null:
+                _selected = null;
+                break;
             case Key.Backspace when _focusNode?.Parent is { } parent:
                 ReRoot(parent);
                 break;
