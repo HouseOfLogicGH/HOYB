@@ -1,12 +1,15 @@
-# CleverGirl
+# Hold Onto Your Bytes (HOYB)
 
 > "It's a Unix system... I know this!"
 
 A 3D file manager for Windows and Linux in the style of **fsn**, the SGI file
 system navigator from Jurassic Park — crossed with WizTree: every file is a
-tower whose **height is its size on disk** (log scale), every directory is a
-platform floating in the void, connected to its parent by luminous wires.
-GPU-rendered (OpenGL 3.3, instanced — one draw call for the whole world).
+tower whose **height is its size on disk**, every directory is a platform
+floating in the void, connected to its parent by luminous wires. GPU-rendered
+(OpenGL 3.3, instanced — one draw call for the whole world).
+
+The build output is `HOYB.exe`. (Project folders/namespaces are still named
+`CleverGirl` internally — the app was renamed, not the codebase.)
 
 ![screenshot](docs/screenshot.png)
 

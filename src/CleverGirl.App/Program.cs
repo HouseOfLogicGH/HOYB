@@ -1,6 +1,6 @@
 using CleverGirl.App;
 
-// headless check of the trash pipeline: CleverGirl --trash-test <path>
+// headless check of the trash pipeline: HOYB --trash-test <path>
 if (args.Length == 2 && args[0] == "--trash-test")
 {
     var result = Trash.MoveToTrash(args[1], out string? error);
@@ -8,7 +8,7 @@ if (args.Length == 2 && args[0] == "--trash-test")
     return;
 }
 
-// headless MFT benchmark: CleverGirl --mft-test <driveRoot>
+// headless MFT benchmark: HOYB --mft-test <driveRoot>
 if (args.Length == 2 && args[0] == "--mft-test")
 {
     var sw = System.Diagnostics.Stopwatch.StartNew();

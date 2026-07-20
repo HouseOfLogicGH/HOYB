@@ -27,19 +27,27 @@ public sealed class Splash
         var font = ImGui.GetFont();
         var drawList = ImGui.GetWindowDrawList();
 
-        // title
-        const string title = "C L E V E R G I R L";
-        var titleSize = ImGui.CalcTextSize(title) * 2.4f;
-        drawList.AddText(font, font.FontSize * 2.4f,
-            new Vector2(centerX - titleSize.X / 2, viewport.Y * 0.20f),
+        // title: big HOYB with the full name beneath
+        const string title = "H O Y B";
+        const string subtitle = "Hold Onto Your Bytes";
+        float titleY = viewport.Y * 0.17f;
+        var titleSize = ImGui.CalcTextSize(title) * 2.6f;
+        drawList.AddText(font, font.FontSize * 2.6f,
+            new Vector2(centerX - titleSize.X / 2, titleY),
             ImGui.ColorConvertFloat4ToU32(new Vector4(0.35f, 0.95f, 0.55f, 1f)), title);
+
+        float subtitleY = titleY + titleSize.Y + 10;
+        var subtitleSize = ImGui.CalcTextSize(subtitle) * 1.3f;
+        drawList.AddText(font, font.FontSize * 1.3f,
+            new Vector2(centerX - subtitleSize.X / 2, subtitleY),
+            ImGui.ColorConvertFloat4ToU32(new Vector4(0.55f, 0.75f, 0.6f, 1f)), subtitle);
 
         // typewriter line
         int chars = Math.Min(Line.Length, (int)(_shownFor * 22));
         string typed = Line[..chars];
         var lineSize = ImGui.CalcTextSize(Line) * 1.5f;
         drawList.AddText(font, font.FontSize * 1.5f,
-            new Vector2(centerX - lineSize.X / 2, viewport.Y * 0.20f + titleSize.Y + 26),
+            new Vector2(centerX - lineSize.X / 2, subtitleY + subtitleSize.Y + 22),
             ImGui.ColorConvertFloat4ToU32(new Vector4(0.65f, 0.95f, 1f, 1f)),
             typed + (chars < Line.Length && (_shownFor * 3) % 1 > 0.5 ? "_" : ""));
 

@@ -239,7 +239,7 @@ public sealed class App
         var options = WindowOptions.Default with
         {
             Size = new Vector2D<int>(1280, 720),
-            Title = "CleverGirl",
+            Title = "Hold Onto Your Bytes",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
             Samples = 4,
             VSync = true,
@@ -395,7 +395,7 @@ public sealed class App
         if (_elapsed - _fpsWindowStart >= 1.0)
         {
             double fps = _frames / (_elapsed - _fpsWindowStart);
-            _window.Title = $"CleverGirl — {fps:0} fps";
+            _window.Title = $"HOYB — {fps:0} fps";
             if (_smokeTest) Console.WriteLine($"fps: {fps:0}");
             _frames = 0;
             _fpsWindowStart = _elapsed;
