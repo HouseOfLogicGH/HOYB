@@ -56,7 +56,13 @@ public static class SceneBuilder
             {
                 Vector4 color;
                 float emissive = 0.15f;
-                if (t.IsAggregate)
+                if (t.IsDirPillar)
+                {
+                    // folder size pillar — same size ramp as files, but brighter so it reads as a folder total
+                    color = SizeRamp(LayoutEngine.NormalizedSize(t.SizeBytes, reference, options.Mode));
+                    emissive = 0.55f;
+                }
+                else if (t.IsAggregate)
                 {
                     color = AggregateColor;
                 }
@@ -74,8 +80,8 @@ public static class SceneBuilder
                 picks.Add(new PickTarget(t.Center - t.Size / 2, t.Center + t.Size / 2, ln, t.File, t.IsAggregate, t.SizeBytes, boxes.Count));
                 boxes.Add(new BoxInstance(t.Center, t.Size, color, emissive));
 
-                if (!t.IsAggregate && t.Size.Y > 2.5f)
-                    labels.Add(new LabelInfo(t.Center + new Vector3(0, t.Size.Y / 2 + 0.35f, 0), t.File!.Name, IsDir: false));
+                if (t.File is { } f && !t.IsAggregate && t.Size.Y > 2.5f)
+                    labels.Add(new LabelInfo(t.Center + new Vector3(0, t.Size.Y / 2 + 0.35f, 0), f.Name, IsDir: false));
             }
 
             if (ln.Parent is { } parent)

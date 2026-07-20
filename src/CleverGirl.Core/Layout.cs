@@ -2,8 +2,11 @@ using System.Numerics;
 
 namespace CleverGirl.Core;
 
-/// <summary>A box standing on a platform. Null File + IsAggregate = the "everything else" tower.</summary>
-public readonly record struct TowerInstance(FsNode? File, Vector3 Center, Vector3 Size, bool IsAggregate, long SizeBytes);
+/// <summary>
+/// A box standing on a platform. Null File + IsAggregate = the "everything else" file tower.
+/// IsDirPillar = a marker sized by the whole folder's total, so directory space is visible.
+/// </summary>
+public readonly record struct TowerInstance(FsNode? File, Vector3 Center, Vector3 Size, bool IsAggregate, long SizeBytes, bool IsDirPillar = false);
 
 public sealed class LayoutNode
 {
@@ -53,6 +56,8 @@ public sealed record LayoutOptions(
 public static class LayoutEngine
 {
     public const float TowerBase = 0.9f;
+    public const float PillarBase = 1.6f;      // directory size pillars are chunkier than file towers
+    public const float PillarReserve = 2.6f;   // front strip reserved on a platform for its pillar
     public const float PlatformMargin = 0.8f;
     public const float MinPlatformSide = 2.5f;
     public const float PlatformThickness = 0.3f;
@@ -107,7 +112,8 @@ public static class LayoutEngine
             float p = NormalizedSize(t.SizeBytes, reference, HeightMode.Linear);
             float h = o.MinHeight + p * (o.MaxHeight - o.MinHeight);
             var c = t.Center;
-            ln.Towers[i] = t with { Center = new Vector3(c.X, h / 2f, c.Z), Size = new Vector3(TowerBase, h, TowerBase) };
+            float bse = t.IsDirPillar ? PillarBase : TowerBase;
+            ln.Towers[i] = t with { Center = new Vector3(c.X, h / 2f, c.Z), Size = new Vector3(bse, h, bse) };
         }
         foreach (var child in ln.Children)
             ApplyLinearHeights(child, reference, o);
@@ -143,20 +149,39 @@ public static class LayoutEngine
         int cols = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(towerCount)));
         int rows = Math.Max(1, (int)Math.Ceiling(towerCount / (double)cols));
 
+        // Every subdirectory (but not the focus root) gets a size pillar at the front of its
+        // platform, so folders whose space lives in sub-subfolders are still visible at a glance.
+        bool wantPillar = depth > 0 && node.TotalSize > 0;
+        float pillarReserve = wantPillar ? PillarReserve : 0f;
+
         float width = Math.Max(MinPlatformSide, cols * o.CellSize + 2 * PlatformMargin);
-        float depthZ = Math.Max(MinPlatformSide, rows * o.CellSize + 2 * PlatformMargin);
+        float depthZ = Math.Max(MinPlatformSide, rows * o.CellSize + 2 * PlatformMargin) + pillarReserve;
         ln.PlatformSize = new Vector2(width, depthZ);
 
+        float gridShift = pillarReserve / 2f; // push the file grid back to clear the front strip
         for (int i = 0; i < towerCount; i++)
         {
             int ci = i % cols, ri = i / cols;
             float x = (ci - (cols - 1) / 2f) * o.CellSize;
-            float z = (ri - (rows - 1) / 2f) * o.CellSize;
+            float z = (ri - (rows - 1) / 2f) * o.CellSize + gridShift;
             bool isAgg = hasAggregate && i == towerCount - 1;
             FsNode? file = isAgg ? null : kept[i];
             long bytes = isAgg ? remainder : file!.SizeOnDisk;
             float h = TowerHeight(bytes, o);
             pending.TowerOffsets.Add(new TowerInstance(file, new Vector3(x, h / 2, z), new Vector3(TowerBase, h, TowerBase), isAgg, bytes));
+        }
+
+        if (wantPillar)
+        {
+            float pillarZ = -depthZ / 2f + pillarReserve / 2f; // centered in the reserved front strip
+            float ph = TowerHeight(node.TotalSize, o);         // provisional; linear pass rescales
+            pending.TowerOffsets.Add(new TowerInstance(
+                File: null,
+                Center: new Vector3(0, ph / 2f, pillarZ),
+                Size: new Vector3(PillarBase, ph, PillarBase),
+                IsAggregate: false,
+                SizeBytes: node.TotalSize,
+                IsDirPillar: true));
         }
 
         // Subdirectories
@@ -190,12 +215,19 @@ public static class LayoutEngine
                 aggLn.CollapsedDirs.AddRange(collapsed);
                 aggLn.Parent = ln;
                 ln.Children.Add(aggLn);
-                pending.Children.Add(new Pending
+                var aggPending = new Pending
                 {
                     Ln = aggLn,
                     SubtreeWidth = aggLn.PlatformSize.X,
                     SubtreeDepth = aggLn.PlatformSize.Y,
-                });
+                };
+                // pillar for the combined size of all collapsed folders
+                float aggH = TowerHeight(aggNode.TotalSize, o);
+                aggPending.TowerOffsets.Add(new TowerInstance(
+                    File: null, Center: new Vector3(0, aggH / 2f, 0),
+                    Size: new Vector3(PillarBase, aggH, PillarBase),
+                    IsAggregate: false, SizeBytes: aggNode.TotalSize, IsDirPillar: true));
+                pending.Children.Add(aggPending);
             }
         }
         else if (dirChildren.Count > 0)

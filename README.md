@@ -44,6 +44,19 @@ visible; the long tail stays reachable in a click or two. The world expands
 **2 levels** below the focused folder — double-click any platform to re-root
 there and reveal its next two levels.
 
+Each subdirectory carries a chunky **size pillar** whose height is the folder's
+*total* size (not just its direct files), so a folder whose space lives deep in
+sub-subfolders still towers at a glance. Clicking a pillar selects that folder;
+double-clicking enters it.
+
+## Height: linear vs logarithmic
+
+By default tower height is **linear** — proportional to size, scaled so the
+largest item in view reaches full height. A 120 GB item visibly dwarfs a 5 GB
+one. Press **`L`** to switch to **logarithmic**, which keeps tiny files visible
+at the cost of compressing large sizes together. The colour ramp
+(cyan → amber → red) follows the same scale.
+
 ## Controls
 
 | Input | Action |

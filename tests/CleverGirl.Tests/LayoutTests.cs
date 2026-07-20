@@ -174,6 +174,33 @@ public class LayoutTests
     }
 
     [Fact]
+    public void Layout_Subdirectory_HasSizePillarScaledToTotal()
+    {
+        // A folder whose space lives in subfolders should still show where it is:
+        // each subfolder gets a pillar sized by its total.
+        var root = Dir("root",
+            Dir("big", File("g", 100L * 1024 * 1024 * 1024)),   // 100 GB
+            Dir("small", File("s", 1024 * 1024)),               // 1 MB
+            File("loose", 4096));                               // a small direct file
+        Scanner.Aggregate(root);
+
+        var layout = LayoutEngine.Layout(root, Opts with { Mode = HeightMode.Linear, MaxHeight = 12f });
+
+        var big = layout.Children.Single(c => c.Node.Name == "big");
+        var small = layout.Children.Single(c => c.Node.Name == "small");
+        var bigPillar = big.Towers.Single(t => t.IsDirPillar);
+        var smallPillar = small.Towers.Single(t => t.IsDirPillar);
+
+        Assert.Equal(big.Node.TotalSize, bigPillar.SizeBytes);
+        Assert.InRange(bigPillar.Size.Y, 11.5f, 12.01f);                 // biggest folder ≈ full height
+        Assert.True(bigPillar.Size.Y > smallPillar.Size.Y * 10,
+            $"big folder should tower: big={bigPillar.Size.Y}, small={smallPillar.Size.Y}");
+
+        // the focus root itself gets no pillar (it represents the whole view)
+        Assert.DoesNotContain(layout.Towers, t => t.IsDirPillar);
+    }
+
+    [Fact]
     public void Layout_ManyChildren_ArrangedInGridNotOneRow()
     {
         var dirs = Enumerable.Range(0, 9)
