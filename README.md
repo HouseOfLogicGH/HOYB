@@ -9,15 +9,15 @@ floating in the void, connected to its parent by luminous wires. GPU-rendered
 (OpenGL 3.3, instanced — one draw call for the whole world).
 
 The build output is `HOYB.exe`. (Project folders/namespaces are still named
-`CleverGirl` internally — the app was renamed, not the codebase.)
+`HOYB` internally — the app was renamed, not the codebase.)
 
 ![screenshot](docs/screenshot.png)
 
 ## Running
 
 ```
-dotnet run --project src/CleverGirl.App            # splash + drive picker
-dotnet run --project src/CleverGirl.App -- D:\some\folder   # scan straight away
+dotnet run --project src/HOYB.App            # splash + drive picker
+dotnet run --project src/HOYB.App -- D:\some\folder   # scan straight away
 ```
 
 The world streams in while the scan runs. Requires .NET 8 and OpenGL 3.3.
@@ -39,7 +39,7 @@ the walk.
 
 ## Finding folders (declutter)
 
-A drive has far too many folders to show them all. Per level, CleverGirl
+A drive has far too many folders to show them all. Per level, HOYB
 renders the **14 largest subdirectories** as platforms; the rest collapse
 into a single dimmed **`+ N folders`** platform. Select it to list the hidden
 folders (by size) in the side panel and click one to zoom in. Space hogs stay
@@ -81,11 +81,11 @@ confirmation — never permanent).
 ## Building for release
 
 ```
-dotnet publish src/CleverGirl.App -c Release -r win-x64  --self-contained -p:PublishSingleFile=true
-dotnet publish src/CleverGirl.App -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true
+dotnet publish src/HOYB.App -c Release -r win-x64  --self-contained -p:PublishSingleFile=true
+dotnet publish src/HOYB.App -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true
 ```
 
-Output lands in `src/CleverGirl.App/bin/Release/net8.0/<rid>/publish/`.
+Output lands in `src/HOYB.App/bin/Release/net8.0/<rid>/publish/`.
 
 ### Linux notes
 
@@ -96,10 +96,10 @@ Output lands in `src/CleverGirl.App/bin/Release/net8.0/<rid>/publish/`.
 
 ## Architecture
 
-- `src/CleverGirl.Core` — scanner (parallel directory walk, streams while
+- `src/HOYB.Core` — scanner (parallel directory walk, streams while
   scanning), tree model, fsn layout engine, ray math. No rendering
-  dependencies; covered by `tests/CleverGirl.Tests`.
-- `src/CleverGirl.App` — Silk.NET window + OpenGL renderer (instanced boxes,
+  dependencies; covered by `tests/HOYB.Tests`.
+- `src/HOYB.App` — Silk.NET window + OpenGL renderer (instanced boxes,
   wires, infinite grid, HDR bloom), ImGui HUD, file operations, easter eggs.
 
 ## Easter eggs (spoilers)
