@@ -1,5 +1,12 @@
 # CleverGirl Implementation Plan
 
+> **Renamed 2026-07-21:** This project was originally **CleverGirl** and is now
+> **Hold Onto Your Bytes (HOYB)**. Namespaces (`CleverGirl.Core` → `HOYB.Core`),
+> project folders (`src/CleverGirl.App` → `src/HOYB.App`), the solution
+> (`HOYB.sln`), the executable (`HOYB.exe`), and the GitHub repo
+> (`HouseOfLogicGH/HOYB`) all use the new name. This historical document is
+> otherwise unchanged.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A GPU-accelerated 3D disk-space visualizer / light file manager (fsn-style, Jurassic Park themed) for Windows + Linux.
