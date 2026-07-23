@@ -584,6 +584,8 @@ public sealed class App
         _lastMousePos = pos;
         if (_config.InvertLookX)
             _lookDelta.X = -_lookDelta.X;
+        if (_config.InvertLookY)
+            _lookDelta.Y = -_lookDelta.Y;
 
         var move = Vector3.Zero;
         if (!io.WantCaptureKeyboard)

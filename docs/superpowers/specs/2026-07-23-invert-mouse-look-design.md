@@ -1,14 +1,21 @@
-# Invert Horizontal Mouse-Look (Config File Only) — Design
+# Invert Mouse-Look Axes (Config File Only) — Design
 
 **Date:** 2026-07-23
 **Status:** Approved
 
+> **Amended 2026-07-23:** Originally scoped to horizontal-only (see
+> clarifying-question history); extended same-day to add an independent
+> vertical invert (`InvertLookY`), mirroring `InvertLookX` exactly. All
+> other decisions (config-only, no hot-reload, default-write-on-missing,
+> no automated tests) are unchanged.
+
 ## Problem
 
-Right-mouse-drag camera look feels backwards on the horizontal (yaw) axis
-for this user. There's currently no way to flip it short of editing
-`Camera.cs`. Add a persisted setting to invert horizontal look —
-deliberately config-file-only, with no in-app UI control.
+Right-mouse-drag camera look can feel backwards on either axis depending
+on the user. There's currently no way to flip either short of editing
+`Camera.cs`. Add persisted settings to invert horizontal (yaw) and/or
+vertical (pitch) look, independently — deliberately config-file-only,
+with no in-app UI control.
 
 ## Design
 
@@ -20,6 +27,7 @@ A small settings type:
 public sealed class AppConfig
 {
     public bool InvertLookX { get; init; } = false;
+    public bool InvertLookY { get; init; } = false;
 }
 ```
 
@@ -49,24 +57,27 @@ Behavior:
 - `App` calls `AppConfig.Load()` once, in the constructor, and stores the
   result in a `_config` field.
 - In `App.UpdateCamera`, after computing `_lookDelta` from the right-mouse
-  drag, negate `_lookDelta.X` when `_config.InvertLookX` is true — before
-  it's passed into `_camera.Update`. `Camera` itself is unchanged; the
-  inversion lives at the input-mapping layer, not in the camera math.
+  drag, negate `_lookDelta.X` when `_config.InvertLookX` is true, and
+  negate `_lookDelta.Y` when `_config.InvertLookY` is true — independently,
+  before `_lookDelta` is passed into `_camera.Update`. `Camera` itself is
+  unchanged; the inversion lives at the input-mapping layer, not in the
+  camera math.
 - Config is read once at startup. Changing the file requires relaunching
   the app to take effect — no file-watcher / hot-reload.
 
 ### Explicitly out of scope
 
-- Vertical (pitch) invert.
-- Any in-app settings UI, menu, or keybinding for this.
+- Any in-app settings UI, menu, or keybinding for either flag.
 - Hot-reloading the config file while running.
 - Any other camera settings (sensitivity, etc.) — `AppConfig` is trivially
-  extensible later, but nothing beyond `InvertLookX` is added now.
+  extensible later, but nothing beyond `InvertLookX` / `InvertLookY` is
+  added now.
 
 ## Testing
 
-Manual only: edit `config.json`, relaunch, confirm horizontal look direction
-flips; confirm a missing file gets a default one written; confirm a
+Manual only: edit `config.json`, relaunch, confirm horizontal and/or
+vertical look direction flips independently (each flag testable on its
+own); confirm a missing file gets a default one written; confirm a
 corrupted file falls back to defaults without crashing. No automated test
 is added — `HOYB.Tests` only covers `HOYB.Core`, and this feature lives
 entirely in `HOYB.App` at the same OS-boundary layer as `Trash.cs` /
