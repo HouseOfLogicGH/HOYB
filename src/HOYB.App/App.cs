@@ -23,6 +23,7 @@ public sealed class App
     private ImGuiController _imgui = null!;
 
     private readonly Camera _camera = new();
+    private readonly AppConfig _config = null!;
     private GridRenderer _grid = null!;
     private BoxRenderer _boxes = null!;
     private WireRenderer _wires = null!;
@@ -231,6 +232,7 @@ public sealed class App
 
     public App(string? scanPath, bool smokeTest = false)
     {
+        _config = AppConfig.Load();
         _initialScanPath = scanPath;
         _smokeTest = smokeTest;
         if (smokeTest && double.TryParse(Environment.GetEnvironmentVariable("CG_SMOKE_SECONDS"), out double s))
@@ -580,6 +582,8 @@ public sealed class App
             ? pos - _lastMousePos
             : Vector2.Zero;
         _lastMousePos = pos;
+        if (_config.InvertLookX)
+            _lookDelta.X = -_lookDelta.X;
 
         var move = Vector3.Zero;
         if (!io.WantCaptureKeyboard)
