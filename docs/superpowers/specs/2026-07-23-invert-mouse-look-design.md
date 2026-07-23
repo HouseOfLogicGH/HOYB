@@ -8,6 +8,13 @@
 > vertical invert (`InvertLookY`), mirroring `InvertLookX` exactly. All
 > other decisions (config-only, no hot-reload, default-write-on-missing,
 > no automated tests) are unchanged.
+>
+> **Amended again 2026-07-23:** `InvertLookX` now defaults to `true` (the
+> user wants inverted horizontal look out of the box, matching the
+> original complaint that the un-inverted axis "seems strange"). This is
+> the one place this feature is *not* inert-by-default for existing
+> installs — a fresh `config.json` now writes `InvertLookX: true`.
+> `InvertLookY` is unaffected and still defaults to `false`.
 
 ## Problem
 
@@ -26,7 +33,7 @@ A small settings type:
 ```csharp
 public sealed class AppConfig
 {
-    public bool InvertLookX { get; init; } = false;
+    public bool InvertLookX { get; init; } = true;
     public bool InvertLookY { get; init; } = false;
 }
 ```

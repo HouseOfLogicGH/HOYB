@@ -4,7 +4,7 @@ namespace HOYB.App;
 
 public sealed class AppConfig
 {
-    public bool InvertLookX { get; init; } = false;
+    public bool InvertLookX { get; init; } = true;
     public bool InvertLookY { get; init; } = false;
 
     public static AppConfig Load()
