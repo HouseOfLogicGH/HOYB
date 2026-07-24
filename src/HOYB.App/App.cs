@@ -527,10 +527,14 @@ public sealed class App
             min = Vector3.Min(min, t.Min);
             max = Vector3.Max(max, t.Max);
         }
-        var center = (min + max) / 2;
         float span = MathF.Max(max.X - min.X, max.Z - min.Z);
-        var eye = new Vector3(center.X, MathF.Max(14f, span * 0.30f), min.Z - MathF.Max(16f, span * 0.28f));
-        _camera.FlyTo(eye, center with { Y = 0 }, 1.4f);
+        // The focused folder's own platform is always at the scene origin
+        // (Layout.cs: "children fan out toward +Z from the focus root,
+        // which is centered at the origin") — aim here, not at the
+        // bounding-box center of the children, so zooming in afterward
+        // approaches the folder itself.
+        var eye = new Vector3(0, MathF.Max(14f, span * 0.30f), min.Z - MathF.Max(16f, span * 0.28f));
+        _camera.FlyTo(eye, Vector3.Zero, 1.4f);
     }
 
     private void UpdateHover()
