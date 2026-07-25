@@ -59,8 +59,9 @@ public sealed class Camera
         {
             // step grows with altitude so zooming feels the same up close and far out
             float step = MathF.Max(2.5f, MathF.Abs(Position.Y) * 0.22f);
-            Position += Forward * zoom * step;
-            Position.Y = MathF.Max(Position.Y, MinCameraHeight);
+            var next = Position + Forward * zoom * step;
+            if (next.Y >= MinCameraHeight)
+                Position = next;
             _flying = false;
         }
 

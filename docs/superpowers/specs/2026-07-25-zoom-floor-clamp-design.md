@@ -3,6 +3,14 @@
 **Date:** 2026-07-25
 **Status:** Approved
 
+> **Amended 2026-07-25:** The first implementation clamped `Position.Y`
+> *after* applying the full zoom delta, which stopped the descent but let
+> the horizontal (X/Z) component of that same delta still apply — so once
+> pinned at the floor, further zoom-in scrolls kept creeping the camera
+> forward instead of doing nothing. Changed to reject the whole move when
+> it would cross the floor, so hitting the floor fully stops the camera
+> rather than sliding it. See the updated Design section below.
+
 ## Problem
 
 `Camera.Update`'s mouse-wheel zoom (`Position += Forward * zoom * step`,
@@ -19,9 +27,19 @@ nothing stops this.
 - Add a constant to `Camera.cs`: `MinCameraHeight = 1.0f` — comfortably
   above the platform's top surface (`Y = 0`) without being restrictive
   when looking closely at short towers.
-- In `Camera.Update`, inside the existing `if (zoom != 0)` block, after
-  `Position += Forward * zoom * step;`, add:
-  `Position.Y = MathF.Max(Position.Y, MinCameraHeight);`
+- In `Camera.Update`, inside the existing `if (zoom != 0)` block, compute
+  the tentative post-zoom position and only apply it if it stays at or
+  above the floor — otherwise the camera doesn't move at all this frame:
+  ```csharp
+  var next = Position + Forward * zoom * step;
+  if (next.Y >= MinCameraHeight)
+      Position = next;
+  ```
+  This rejects the *entire* move (X, Y, and Z together) when it would
+  cross the floor, rather than clamping `Y` alone after the fact — the
+  latter let the horizontal component of the same zoom step still apply,
+  which felt like the camera "creeping forward" once pinned at the floor
+  instead of fully stopping.
 
 ### Scope
 
