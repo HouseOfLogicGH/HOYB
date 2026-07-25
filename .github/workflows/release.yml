@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Derive version from tag
+        id: version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore
+        run: dotnet restore HOYB.sln
+
+      - name: Test
+        run: dotnet test tests/HOYB.Tests/HOYB.Tests.csproj -c Release --no-restore
+
+      - name: Publish win-x64
+        shell: bash
+        run: |
+          dotnet publish src/HOYB.App -c Release -r win-x64 --self-contained \
+            -p:PublishSingleFile=true -p:DebugType=none \
+            -p:Version=${{ steps.version.outputs.version }} \
+            -o publish/win-x64
+
+      - name: Install WiX
+        shell: bash
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+
+      - name: Build MSI
+        shell: bash
+        run: |
+          mkdir -p dist
+          wix build installer/Product.wxs -arch x64 -ext WixToolset.UI.wixext \
+            -d Version=${{ steps.version.outputs.version }} \
+            -d PublishDir=publish/win-x64 \
+            -o dist/HOYB-Setup.msi
+
+      - name: Zip portable build
+        shell: pwsh
+        run: Compress-Archive -Path publish/win-x64/* -DestinationPath dist/HOYB-portable-win-x64.zip
+
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/HOYB-Setup.msi \
+            dist/HOYB-portable-win-x64.zip \
+            --title "HOYB ${GITHUB_REF_NAME}" \
+            --notes "This build is unsigned (no code-signing certificate). Windows SmartScreen may show an \"unknown publisher\" warning (\"Windows protected your PC\") the first time you run the installer or HOYB.exe — click **More info → Run anyway** to proceed."
