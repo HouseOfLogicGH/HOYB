@@ -46,12 +46,13 @@ jobs:
         run: |
           dotnet tool install --global wix --version 5.0.2
           wix extension add -g WixToolset.UI.wixext/5.0.2
+          wix extension add -g WixToolset.Util.wixext/5.0.2
 
       - name: Build MSI
         shell: bash
         run: |
           mkdir -p dist
-          wix build installer/Product.wxs -arch x64 -ext WixToolset.UI.wixext \
+          wix build installer/Product.wxs -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext \
             -d Version=${{ steps.version.outputs.version }} \
             -d PublishDir=publish/win-x64 \
             -o dist/HOYB-Setup.msi
