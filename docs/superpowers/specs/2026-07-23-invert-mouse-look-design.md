@@ -15,6 +15,13 @@
 > the one place this feature is *not* inert-by-default for existing
 > installs — a fresh `config.json` now writes `InvertLookX: true`.
 > `InvertLookY` is unaffected and still defaults to `false`.
+>
+> **Amended 2026-07-25:** Defaults swapped again — `InvertLookX` now
+> defaults to `false` and `InvertLookY` now defaults to `true`. A fresh
+> `config.json` writes `{"InvertLookX": false, "InvertLookY": true}`.
+> Made alongside the in-app settings screen (see
+> `2026-07-25-settings-menu-design.md`), which is now how most users will
+> discover and change these flags rather than hand-editing the file.
 
 ## Problem
 
