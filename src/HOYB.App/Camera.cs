@@ -9,6 +9,8 @@ public sealed class Camera
     public float Pitch = -0.35f;
     public float MoveSpeed = 18f;
 
+    private const float MinCameraHeight = 1.0f; // stays above the platform surface (Y=0) when zooming in
+
     private bool _flying;
     private float _flightT, _flightDuration;
     private Vector3 _flightFrom, _flightTo;
@@ -58,6 +60,7 @@ public sealed class Camera
             // step grows with altitude so zooming feels the same up close and far out
             float step = MathF.Max(2.5f, MathF.Abs(Position.Y) * 0.22f);
             Position += Forward * zoom * step;
+            Position.Y = MathF.Max(Position.Y, MinCameraHeight);
             _flying = false;
         }
 
