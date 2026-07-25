@@ -73,6 +73,7 @@ at the cost of compressing large sizes together. The colour ramp
 | `F` | frame everything |
 | `B` | toggle bloom |
 | `F1` | about box |
+| `F2` | settings (invert look X/Y) |
 
 Selecting a file or folder opens the side panel: **Open**, **Reveal in
 Explorer**, and **Delete** (always to the Recycle Bin / Trash, with

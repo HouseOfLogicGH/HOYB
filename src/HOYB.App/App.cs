@@ -479,6 +479,9 @@ public sealed class App
             case Key.F1:
                 Ui.About.Toggle();
                 break;
+            case Key.F2:
+                Ui.Settings.Toggle();
+                break;
             case Key.B:
                 _bloomEnabled = !_bloomEnabled;
                 break;
@@ -645,6 +648,7 @@ public sealed class App
 
         DrawElevationPrompt(viewportSize);
         Ui.About.Draw(_glRenderer, viewportSize);
+        Ui.Settings.Draw(_config, viewportSize);
         Ui.Toasts.Draw(dt, viewportSize);
 
         _imgui.Render();
