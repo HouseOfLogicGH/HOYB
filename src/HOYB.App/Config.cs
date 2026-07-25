@@ -4,8 +4,8 @@ namespace HOYB.App;
 
 public sealed class AppConfig
 {
-    public bool InvertLookX { get; init; } = true;
-    public bool InvertLookY { get; init; } = false;
+    public bool InvertLookX { get; set; } = true;
+    public bool InvertLookY { get; set; } = false;
 
     public static AppConfig Load()
     {
@@ -15,7 +15,7 @@ public sealed class AppConfig
             if (!File.Exists(path))
             {
                 var defaults = new AppConfig();
-                WriteDefault(path, defaults);
+                defaults.Save();
                 return defaults;
             }
 
@@ -31,6 +31,16 @@ public sealed class AppConfig
         }
     }
 
+    public void Save()
+    {
+        string path = ResolvePath();
+        string? dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+        string json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
+        File.WriteAllText(path, json);
+    }
+
     private static string ResolvePath()
     {
         if (OperatingSystem.IsWindows())
@@ -43,14 +53,5 @@ public sealed class AppConfig
             ? xdg
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
         return Path.Combine(configHome, "hoyb", "config.json");
-    }
-
-    private static void WriteDefault(string path, AppConfig defaults)
-    {
-        string? dir = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
-        string json = JsonSerializer.Serialize(defaults, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(path, json);
     }
 }
